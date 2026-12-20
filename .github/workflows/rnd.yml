@@ -1,40 +1,41 @@
-name: Automated Threat Research R&D Pipeline
+name: Automated Threat Research Teardown
 
 on:
   schedule:
-    # Every Tuesday & Thursday at 00:30 UTC (6:00 AM IST)
-    - cron: "30 0 * * 2,4"
+    - cron: '30 0 * * 2,4'
   workflow_dispatch:
-
-permissions:
-  contents: write
+    inputs:
+      manual_url:
+        description: 'Optional article URL to force-teardown (skips RSS)'
+        required: false
+        type: string
 
 jobs:
   teardown:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install google-genai requests beautifulsoup4 tavily-python
 
-      - name: Run 5-Station R&D Teardown Pipeline
+      - name: Run teardown pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
+          MANUAL_URL: ${{ inputs.manual_url }}
         run: python scripts/run_teardown.py
 
-      - name: Commit and push new teardown (if created)
+      - name: Commit vetted teardown
         run: |
           if [[ -n $(git status --porcelain) ]]; then
             git config user.name "github-actions[bot]"
