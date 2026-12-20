@@ -9,4 +9,5 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
+- **2026-12-20** — [VirtualBox Process Hardening on Windows 2026 Edition: What’s a Single Bit Between Friends?](teardowns/2026-12-20-virtualbox-process-hardening-on-windows-2026-edition-whats-a.md) *(Critic Score: 10/10)*
 - **2026-12-20** — [Concurrency in the Linux IP stack using RSS and IP fragmentation](teardowns/2026-12-20-concurrency-in-the-linux-ip-stack-using-rss-and-ip-fragmenta.md) *(Critic Score: 10/10)*
