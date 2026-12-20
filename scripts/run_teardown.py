@@ -602,6 +602,7 @@ def station_4_independent_critic(
     tavily_results_json: str,
     prog_critical: List[str],
     prog_warnings: List[str],
+    prev_teardown_ctx: str = "",
 ) -> Tuple[int, str, str]:
     article_text = str(article_bundle["text"])
     headings: List[str] = list(article_bundle["headings"])  # type: ignore[arg-type]
@@ -626,7 +627,10 @@ Do TWO jobs:
    - **Coverage Parity (CRITICAL):** Did Section 2 cover EVERY technical heading and include verbatim payloads/requests/headers from the article? Deduct heavily for ANY dropped section or prose-only summary where the source had concrete artifacts.
    - **Glossary Purity & Non-Orphaning (CRITICAL):** Every glossary term must literally exist in the article AND be dissected in Section 2.
    - **Practical Lab Check:** Verify the Mac lab runs cleanly on macOS Python 3 (no raw `\\n` in `send_header()`), includes an explicit `curl`/DevTools verification step, and has a safe 1-line cleanup.
-   - **Recall Consistency:** Every question in Section 5 must be directly answerable from Section 2 of THIS draft.
+   - **Recall Consistency:** Check ONLY **Today's 2 Questions** against Section 2 of THIS draft. The **60-Second Look Back** is intentionally sourced from the Previous Teardown below — NEVER flag it as hallucination or cross-article bleed.
+
+Previous Teardown (allowed ONLY inside Section 5 "60-Second Look Back"):
+{prev_teardown_ctx}
 
 2. **Supplemental External Explainers (From Tavily Search Results ONLY):**
    Pick 1-2 high-signal external references from the verified Tavily JSON below (NEVER link the primary source URL or domain, NEVER invent URLs).
@@ -698,20 +702,32 @@ def main() -> int:
     has_prev, prev_ctx = get_previous_teardown_context()
     print(f"[Context] has_previous={has_prev} | {prev_ctx.splitlines()[0]}")
 
-    print("[Station 1] Fetching RSS candidates from primary research sources...")
-    candidates = fetch_rss_candidates(seen_urls)
-    if not candidates:
-        print("[INFO] No new unseen candidates found. Exiting cleanly.")
-        return 0
+    manual_url = os.environ.get("MANUAL_URL", "").strip()
+    if manual_url:
+        print(f"[Manual Trigger] Skipping RSS/Vetter for: {manual_url}")
+        winner = {
+            "title": "Manual Submission",
+            "url": manual_url,
+            "source_domain": normalize_domain(manual_url),
+            "summary": "",
+        }
+    else:
+        print("[Station 1] Fetching RSS candidates from primary research sources...")
+        candidates = fetch_rss_candidates(seen_urls)
+        if not candidates:
+            print("[INFO] No new unseen candidates found. Exiting cleanly.")
+            return 0
 
-    print(f"[Station 2] Vetting {len(candidates)} candidate(s)...")
-    winner = station_2_vet_candidates(client, candidates)
-    if not winner:
-        print("[INFO] No candidate passed the strict technical research gate. Exiting cleanly.")
-        return 0
+        print(f"[Station 2] Vetting {len(candidates)} candidate(s)...")
+        winner = station_2_vet_candidates(client, candidates)
+        if not winner:
+            print("[INFO] No candidate passed the strict technical research gate. Exiting cleanly.")
+            return 0
 
     print(f"[INFO] Winner selected: {winner['title']} ({winner['url']})")
     article_bundle = fetch_article_bundle(winner["url"])
+    if manual_url and winner["title"] == "Manual Submission" and article_bundle.get("headings"):
+        winner["title"] = str(article_bundle["headings"][0])
     print(
         f"[Fetch] chars={article_bundle['char_count']} truncated={article_bundle['was_truncated']} "
         f"headings={len(article_bundle['headings'])} pre_blocks={article_bundle['pre_count']}"
@@ -726,7 +742,7 @@ def main() -> int:
     prog_critical, prog_warnings = run_programmatic_checks(draft_md, article_bundle, has_prev)
     time.sleep(5)
     score, critique, explainers_md = station_4_independent_critic(
-        client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings
+        client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings, prev_ctx
     )
 
     if score < MIN_CRITIC_SCORE:
@@ -738,7 +754,7 @@ def main() -> int:
         prog_critical, prog_warnings = run_programmatic_checks(draft_md, article_bundle, has_prev)
         time.sleep(5)
         score, critique, explainers_md = station_4_independent_critic(
-            client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings
+            client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings, prev_ctx
         )
 
     if score < MIN_CRITIC_SCORE:
