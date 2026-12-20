@@ -9,6 +9,7 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
+- **2026-12-20** — [Inside 90 days of attacks on AI infrastructure](teardowns/2026-12-20-inside-90-days-of-attacks-on-ai-infrastructure.md) *(Critic Score: 10/10)*
 - **2026-12-20** — [Visual Studio Copilot and SSMS Remote Code Execution (CVE-2026-103572)](teardowns/2026-12-20-visual-studio-copilot-and-ssms-remote-code-execution-cve-202.md) *(Critic Score: 10/10)*
 - **2026-12-20** — [VirtualBox Process Hardening on Windows 2026 Edition: What’s a Single Bit Between Friends?](teardowns/2026-12-20-virtualbox-process-hardening-on-windows-2026-edition-whats-a.md) *(Critic Score: 10/10)*
 - **2026-12-20** — [Concurrency in the Linux IP stack using RSS and IP fragmentation](teardowns/2026-12-20-concurrency-in-the-linux-ip-stack-using-rss-and-ip-fragmenta.md) *(Critic Score: 10/10)*
