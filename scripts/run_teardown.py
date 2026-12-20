@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Automated 5-Station Threat Research R&D Pipeline (Full-Depth, No Compression)
-- Model: gemini-3.5-flash-lite (configurable via GEMINI_MODEL)
-- Open-Web Search: Tavily API (targeted per-concept searches, not 1 generic query)
+Automated 5-Station Threat Research R&D Pipeline (Full-Depth Edition)
+- Preserves the FULL original report (no 35k/18k truncation, no thin summaries)
+- Adds inline Basic Primers for foundational concepts (e.g., CRLF, headers, primitives)
+- Runs per-concept Tavily searches and requires inline source URLs + References section
 """
 
 import json
@@ -48,13 +49,10 @@ PRIMARY_RSS_FEEDS = [
 
 MAX_CANDIDATES_TO_VET = 10
 MIN_CRITIC_SCORE = 8
-MAX_HTML_CHARS = 120000
+MAX_HTML_CHARS = 150000
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; ThreatResearchRnDBot/1.0)"}
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 def load_seen_urls() -> List[str]:
     if not SEEN_URLS_FILE.exists():
         return []
@@ -97,13 +95,17 @@ def call_gemini_with_retry(
     temperature: float = 0.2,
     retries: int = 3,
     delay: int = 12,
+    max_output_tokens: int = 16384,
 ) -> str:
     for attempt in range(1, retries + 1):
         try:
             response = client.models.generate_content(
                 model=MODEL_NAME,
                 contents=prompt,
-                config=types.GenerateContentConfig(temperature=temperature),
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                ),
             )
             return response.text.strip()
         except Exception as exc:
@@ -120,7 +122,6 @@ def call_gemini_with_retry(
 def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
     candidates: List[Dict[str, str]] = []
     seen_set = set(seen_urls)
-
     for feed_url in PRIMARY_RSS_FEEDS:
         try:
             resp = requests.get(feed_url, headers=HEADERS, timeout=20)
@@ -129,7 +130,6 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
         except Exception as exc:
             print(f"[WARN] Failed to fetch feed {feed_url}: {exc}")
             continue
-
         items = root.findall(".//item") or root.findall(".//{[http://www.w3.org/2005/Atom](http://www.w3.org/2005/Atom)}entry")
         for item in items[:3]:
             title_el = item.find("title")
@@ -166,88 +166,68 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
             )
             if len(candidates) >= MAX_CANDIDATES_TO_VET:
                 return candidates
-
     return candidates
 
 
 def fetch_article_text(url: str) -> str:
-    """Preserve code/pre blocks cleanly while removing nav/footer boilerplate."""
     resp = requests.get(url, headers=HEADERS, timeout=25)
     resp.raise_for_status()
     soup = BeautifulSoup(resp.text, "html.parser")
     for tag in soup(["script", "style", "noscript", "nav", "footer", "header", "aside"]):
         tag.decompose()
-
-    # Preserve formatting inside <pre> blocks so payloads/byte sequences stay intact
-    for pre in soup.find_all("pre"):
-        pre.replace_with(soup.new_string(f"\n```\n{pre.get_text()}\n```\n"))
-
     article = soup.find("article") or soup.find("main") or soup.body or soup
-    text = article.get_text("\n", strip=False)
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return text[:MAX_HTML_CHARS]
+    text = article.get_text("\n", strip=True)
+    return re.sub(r"\n{3,}", "\n\n", text)[:MAX_HTML_CHARS]
 
 
-def identify_missing_basics(client: genai.Client, article_text: str) -> List[str]:
-    """Ask Gemini to list 3-5 dense foundational concepts/terms a first-time reader needs explained."""
-    prompt = f"""Read this primary security research article and list 3 to 5 specific technical terms,
-byte-level mechanics, protocols, or foundational concepts that a first-time reader MUST understand
-to fully follow the report (e.g., "carriage return CRLF byte sequence", "HTTP response splitting",
-"RSS hashing IP fragmentation", "plist LaunchAgent").
+def extract_hard_concepts(client: genai.Client, title: str, article_text: str) -> List[str]:
+    """Identify 2-4 foundational technical concepts in the report that need web-backed explainers."""
+    prompt = f"""From this technical security article, list 2 to 4 foundational or non-obvious technical concepts/primitives that a reader MUST understand completely (e.g., 'carriage return CRLF HTTP header injection', 'hop-by-hop headers', etc.).
 
-Return ONLY valid JSON:
-{{
-  "concepts": ["specific search query 1", "specific search query 2", "specific search query 3"]
-}}
+Title: {title}
+Article excerpt:
+{article_text[:12000]}
 
-Article Text (first 25k chars):
-{article_text[:25000]}
+Respond with ONLY a JSON list of 2-4 concise search query strings:
+["query 1", "query 2", "query 3"]
 """
-    raw = call_gemini_with_retry(client, prompt, temperature=0.1)
+    raw = call_gemini_with_retry(client, prompt, temperature=0.1, max_output_tokens=512)
     try:
-        data = extract_json(raw)
-        concepts = data.get("concepts", [])
-        return [str(c).strip() for c in concepts if str(c).strip()][:5]
+        items = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
+        return [str(i) for i in items[:4]] if isinstance(items, list) else []
     except Exception:
-        return []
+        return [f"{title} technical explanation"]
 
 
-def fetch_tavily_per_concept(concepts: List[str]) -> List[Dict[str, str]]:
-    """Run targeted Tavily searches—one per foundational concept—collecting verified sources."""
-    if not TAVILY_API_KEY or not concepts:
+def fetch_tavily_per_concept(queries: List[str]) -> List[Dict[str, str]]:
+    """Run dedicated Tavily searches per concept so every supplemental claim has a verified URL."""
+    if not TAVILY_API_KEY:
+        print("[WARN] TAVILY_API_KEY not set; skipping open-web concept searches.")
         return []
     tavily = TavilyClient(api_key=TAVILY_API_KEY)
     collected: List[Dict[str, str]] = []
-    seen_urls = set()
-
-    for concept in concepts:
+    seen = set()
+    for q in queries:
         try:
-            res = tavily.search(
-                query=f"{concept} clear explanation example",
-                max_results=2,
-                search_depth="basic",
-            )
+            res = tavily.search(query=q, max_results=2, search_depth="basic")
             for r in res.get("results", []):
                 url = r.get("url", "")
-                if not url or url in seen_urls:
+                if not url or url in seen:
                     continue
-                seen_urls.add(url)
+                seen.add(url)
                 collected.append(
                     {
-                        "concept": concept,
+                        "concept_query": q,
                         "title": r.get("title", ""),
                         "url": url,
-                        "snippet": (r.get("content", "") or "")[:600],
+                        "content": (r.get("content", "") or "")[:600],
                     }
                 )
         except Exception as exc:
-            print(f"[WARN] Tavily failed for concept '{concept}': {exc}")
+            print(f"[WARN] Tavily search failed for '{q}': {exc}")
     return collected
 
 
-# ---------------------------------------------------------------------------
-# LLM Stations
-# ---------------------------------------------------------------------------
 def station_2_vet_candidates(
     client: genai.Client, candidates: List[Dict[str, str]]
 ) -> Optional[Dict[str, str]]:
@@ -269,7 +249,7 @@ Respond with ONLY valid JSON:
   "reason": "1-2 sentences explaining why it passed or why all were rejected"
 }}
 """
-    raw = call_gemini_with_retry(client, prompt, temperature=0.1)
+    raw = call_gemini_with_retry(client, prompt, temperature=0.1, max_output_tokens=1024)
     decision = extract_json(raw)
     print(f"[Pass 1 Vetter] passed={decision.get('passed')} | reason={decision.get('reason')}")
     if not decision.get("passed") or not decision.get("winner_url"):
@@ -294,65 +274,68 @@ def station_3_write_draft(
 {critic_feedback}
 """
 
-    prompt = f"""You are writing an EXHAUSTIVE, FULL-DEPTH technical research teardown in GitHub-flavored Markdown.
-DO NOT SUMMARIZE OR COMPRESS THE REPORT. Preserve ALL technical sections, payloads, commands, byte sequences, headers, and details from the primary article—just enrich them with crystal-clear explanations so a first-time reader never gets stuck.
+    prompt = f"""You are producing a FULL-DEPTH, ZERO-COMPRESSION R&D teardown in GitHub-flavored Markdown.
+Target reader: A cybersecurity threat researcher (4 YOE, macOS personal laptop, AWS/SaaS background) preparing for frontier security roles (Mandiant, CrowdStrike, Anthropic).
 
-STRICT RULES:
-1. **Zero skipped basics:** If the report mentions a carriage return (`\\r` / `0x0D`), line feed (`\\n` / `0x0A`), CRLF, header, flag, parser mode, kernel struct, or syscall—STOP and explain what it actually is at the byte/OS level in plain English with a tiny concrete example.
-2. **Preserve the full report:** Mirror every major section and code/payload block from the original article verbatim. Never skip sections to save space.
-3. **Inline & bottom references:** Whenever you explain a foundational concept using one of the verified Tavily sources below, cite it inline as `[Source Title](url)` AND list every source in the final `## 6. Sources & References` section. Do NOT invent URLs.
-4. **No hallucinated artifacts:** Never invent commands or claims not present in the primary article or Tavily sources.
+NON-NEGOTIABLE RULES:
+1. **DO NOT SUMMARIZE OR DROP CONTENT.** Preserve EVERY section, attack technique, edge case, payload, HTTP request/response, header, command, and finding from the original article. If the original report covers 6 techniques, you MUST cover all 6 completely.
+2. **Inline Basic Primers (Zero Assumed Basics):** Whenever a foundational concept appears (e.g., carriage return `\\r` / `0x0d` vs line feed `\\n` / `0x0a`, HTTP response framing, hop-by-hop headers, parser differentials, etc.), insert a short blockquote right there:
+   `> **Basic Primer — <Concept>:** <plain-English byte-level explanation>`
+3. **Inline Source Citations:** Whenever you draw on an external/supplemental explanation from the Tavily sources JSON below, cite it INLINE with a markdown link `[Source Title](exact_url)` — NEVER invent URLs not present in the primary article or Tavily JSON.
 
 {feedback_block}
 
-Primary Source Metadata:
+Primary Source:
 - Title: {winner["title"]}
 - URL: {winner["url"]}
 
-Verified External Reference Sources (Tavily):
+Verified Supplemental Sources (Tavily):
 {json.dumps(tavily_sources, indent=2)}
 
-Full Primary Article Text:
+FULL Extracted Primary Article Text:
 {article_text}
 
 Output EXACTLY this Markdown structure:
 
-# Full-Depth Teardown: <Exact Primary Report Title>
+# Teardown: <Exact Primary Report Title>
 
 * **Primary Source Anchor:** <Title> — <Author/Team if stated> (<Publish Date if stated>) — [Primary Report]({winner["url"]})
-* **Zero-Assumptions Context:** Plain-English explanation of what the normal tool/protocol does, why orgs run it, and its baseline behavior before the attack/bug.
-* **Foundational Glossary (Read Before Diving In):** Define EVERY basic building block used in the article (e.g., byte sequences like `\\r`/`\\n`, headers, protocols, OS mechanisms) with plain-English analogies and inline links to the Tavily sources where relevant.
+* **Zero-Assumptions Context:** Plain-English setup explaining the normal protocol/tool, why organizations run it, and the baseline behavior before any attack.
+* **Prerequisite Checklist:** Every foundational concept needed to read this report (with a 2-sentence definition for each).
 
 ---
 
 ## 1. How the Researcher Found It (The Messy Middle)
-* **Seed clue:** Exact anomaly or hypothesis disclosed in the article.
-* **Dead ends & gotchas:** What initially broke or slowed the research down.
-* **Breakthrough pivot:** The exact test or insight that exposed the flaw/mechanism.
+* **Seed clue:** Exact anomaly/question from the article.
+* **Dead ends & gotchas:** What broke, stalled, or surprised the author.
+* **Breakthrough pivot:** What exposed the real flaw.
 
-## 2. Full Section-by-Section Wire-Level Walkthrough (No Compression)
-Walk through EVERY section of the original report in order. Keep ALL verbatim code blocks, commands, HTTP requests, byte sequences, and log snippets. Under each block:
-* **Under the hood:** Line-by-line, token-by-token explanation in plain English (no skipped jargon).
-* **Trust boundary broken:** The exact design assumption that failed.
+## 2. Full Report Dissection (Nothing Omitted — Wire-Level Breakdown)
+Walk through **EVERY** section, technique, payload, command, HTTP request/response, and artifact from the original report in order. Do NOT compress or skip techniques.
+For each one include:
+* Verbatim fenced code/HTTP block (`http`, `bash`, `python`, `html`, etc.)
+* Inline `> **Basic Primer — ...:**` whenever a foundational primitive appears
+* **Under the hood:** Byte/header/flag-level breakdown
+* **Trust boundary broken:** Exact assumption violated
 
 ## 3. Cross-Platform Bridge
 * **macOS Mapping:** Map the underlying primitive to macOS internals.
-* **AWS / Cloud / SaaS Mapping:** Map the underlying primitive to cloud/identity systems.
+* **AWS / Cloud / SaaS Mapping:** Map the underlying primitive to cloud/API/identity architectures.
 
 ## 4. Safe Personal-Mac Lab (5–10 Min)
-Provide a benign, local simulation runnable on macOS Terminal or DevTools (no malware, no untrusted URLs, no real credentials).
-* **Run locally:** fenced command block.
-* **What to look for:** Exact output proving the mechanism.
-* **1-line cleanup:** exact cleanup command.
+Benign local Terminal or DevTools simulation runnable on macOS (NO live malware, NO untrusted URLs, NO real credentials).
+* **Run locally:** fenced command block
+* **What to look for:** exact expected output
+* **1-line cleanup:** exact cleanup command
 
 ## 5. Blind Recall Check
-* **60-Second Look Back:** Quick prompt to recall the previous teardown's 2 questions.
-* **Today's 2 Questions:** Two tough questions forcing `2 + 2 -> 4` reasoning with collapsible `<details><summary>Reveal Answer</summary>...</details>`.
+* **60-Second Look Back:** Recall 2 questions from the previous teardown.
+* **Today's 2 Questions:** Two crisp `2 + 2 -> 4` questions with collapsible `<details><summary>Reveal Answer</summary>...</details>` answers.
 
-## 6. Sources & References
-List the primary report URL plus EVERY verified external URL from Tavily used above, with a 1-line note on what each source explains.
+## 6. References & External Explainers
+List the primary report AND every verified external/Tavily URL cited inline above, with 1 line explaining why each reference is useful.
 """
-    return call_gemini_with_retry(client, prompt, temperature=0.2)
+    return call_gemini_with_retry(client, prompt, temperature=0.2, max_output_tokens=16384)
 
 
 def station_4_independent_critic(
@@ -360,28 +343,34 @@ def station_4_independent_critic(
     winner: Dict[str, str],
     article_text: str,
     draft_md: str,
+    tavily_sources: List[Dict[str, str]],
 ) -> Tuple[int, str]:
-    prompt = f"""You are a skeptical staff security researcher reading this draft for the FIRST time.
-Audit it strictly on a 1-10 scale:
-- **No compression:** Did it actually preserve all major sections, code blocks, and payloads from the primary article instead of writing a short summary? (Auto-score < 8 if it looks compressed or skips sections.)
-- **Zero skipped basics:** Are foundational terms (like byte sequences, headers, protocol quirks, or OS primitives) explained clearly enough for a first-time reader?
-- **Source & reference hygiene:** Does it include the primary URL AND a populated `## 6. Sources & References` section with real verified links?
-- **Mac Lab safety & validity:** Is the local lab genuinely runnable and safe on macOS with a 1-line cleanup command?
+    prompt = f"""You are a skeptical staff security researcher reading this teardown draft for the VERY FIRST TIME.
 
-Primary Article Text (excerpt):
-{article_text[:20000]}
+Audit strictly (Score 1-10):
+1. **Completeness (NO thin summaries):** Did the draft preserve ALL major sections, payloads, headers, and techniques from the full primary article, or did it skip/compress them? Auto-score < 8 if it feels like a short summary.
+2. **Basics explained inline:** Are foundational primitives (e.g., carriage return / CRLF, framing, headers, flags) clearly explained with `> **Basic Primer:**` callouts?
+3. **Inline source attribution:** Are supplemental claims backed by inline links from the Tavily JSON and listed in `## 6. References & External Explainers`?
+4. **Safe Personal-Mac Lab:** Is the lab runnable on macOS, benign, and paired with a 1-line cleanup command?
 
-Draft Markdown:
+Primary Article URL: {winner["url"]}
+Full Primary Article Text:
+{article_text}
+
+Tavily Sources JSON:
+{json.dumps(tavily_sources, indent=2)}
+
+Draft Markdown to Critique:
 {draft_md}
 
 Respond with ONLY valid JSON:
 {{
   "score": 1 to 10 integer,
   "verdict": "PASS" or "REWRITE",
-  "critique": "Concrete bullet points listing any missing sections, unexplained basics, or weak references."
+  "critique": "Specific missing techniques, skipped basics, missing inline citations, or lab fixes required."
 }}
 """
-    raw = call_gemini_with_retry(client, prompt, temperature=0.1)
+    raw = call_gemini_with_retry(client, prompt, temperature=0.1, max_output_tokens=2048)
     result = extract_json(raw)
     score = int(result.get("score", 0))
     critique = result.get("critique", "")
@@ -404,9 +393,6 @@ def update_readme_index(rel_path: str, title: str, date_str: str, score: int) ->
     README_FILE.write_text(updated, encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
-# Main Pipeline
-# ---------------------------------------------------------------------------
 def main() -> int:
     if not GEMINI_API_KEY:
         print("[ERROR] GEMINI_API_KEY environment variable is missing.")
@@ -431,34 +417,39 @@ def main() -> int:
     article_text = fetch_article_text(winner["url"])
     print(f"[INFO] Extracted {len(article_text)} chars from primary report.")
 
-    print("[Station 2.5] Identifying foundational concepts & running targeted Tavily searches...")
-    time.sleep(4)
-    concepts = identify_missing_basics(client, article_text)
-    print(f"[INFO] Target concepts: {concepts}")
-    tavily_sources = fetch_tavily_per_concept(concepts)
+    print("[Station 2.5] Extracting dense concepts & running per-concept Tavily searches...")
+    queries = extract_hard_concepts(client, winner["title"], article_text)
+    print(f"[INFO] Concept queries: {queries}")
+    tavily_sources = fetch_tavily_per_concept(queries)
     print(f"[INFO] Collected {len(tavily_sources)} verified Tavily reference(s).")
 
-    print("[Station 3] Writing FULL-DEPTH, non-compressed teardown draft...")
+    print("[Station 3] Writing FULL-DEPTH 5-part teardown draft...")
     time.sleep(5)
     draft_md = station_3_write_draft(client, winner, article_text, tavily_sources)
 
     print("[Station 4] Running Independent Reader & Critic...")
     time.sleep(5)
-    score, critique = station_4_independent_critic(client, winner, article_text, draft_md)
+    score, critique = station_4_independent_critic(
+        client, winner, article_text, draft_md, tavily_sources
+    )
 
     if score < MIN_CRITIC_SCORE:
         print(f"[INFO] Score {score}/10 below threshold ({MIN_CRITIC_SCORE}/10). Running 1 rewrite pass...")
         time.sleep(5)
-        draft_md = station_3_write_draft(client, winner, article_text, tavily_sources, critic_feedback=critique)
+        draft_md = station_3_write_draft(
+            client, winner, article_text, tavily_sources, critic_feedback=critique
+        )
         time.sleep(5)
-        score, critique = station_4_independent_critic(client, winner, article_text, draft_md)
+        score, critique = station_4_independent_critic(
+            client, winner, article_text, draft_md, tavily_sources
+        )
 
     if score < MIN_CRITIC_SCORE:
         print(f"[SKIP] Final draft scored {score}/10 after rewrite. Not committing low-quality output.")
         return 0
 
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    header_badge = f"> **Automated Critic Score:** `{score}/10` (Full-Depth Single-Source + Targeted Tavily References)\n\n"
+    header_badge = f"> **Automated Critic Score:** `{score}/10` (Full-Depth Single-Source + Per-Concept Tavily Citations)\n\n"
     final_md = header_badge + draft_md.rstrip() + "\n"
 
     TEARDOWNS_DIR.mkdir(parents=True, exist_ok=True)
@@ -470,7 +461,7 @@ def main() -> int:
     save_seen_urls(seen_urls)
     update_readme_index(f"teardowns/{filename}", winner["title"], date_str, score)
 
-    print(f"[Station 5] Saved full-depth teardown to {out_path} (Critic Score: {score}/10)")
+    print(f"[Station 5] Saved full-depth teardown to {out_path} ({len(final_md)} chars, Critic Score: {score}/10)")
     return 0
 
 
