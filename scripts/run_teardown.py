@@ -139,27 +139,20 @@ def get_previous_teardown_context() -> Tuple[bool, str]:
             (l.lstrip("# ").strip() for l in lines[:20] if l.startswith("# ")),
             latest.stem,
         )
-        # Extract the Blind Recall questions from Section 5
-        questions: List[str] = []
+        # Extract the ENTIRE Today's 2 Questions block (questions + <details> answers verbatim)
         recall_match = re.search(
             r"##\s*5\.\s*Blind Recall Check(.*?)(?=\n##\s|\n---\n|$)",
             content,
             flags=re.DOTALL | re.IGNORECASE,
         )
+        verbatim_qa = "(No prior questions found; prompt recall of the core primitive.)"
         if recall_match:
             sec = recall_match.group(1)
-            for qm in re.finditer(r"(?:^|\n)\s*(?:\d+\.|[-*])\s*(.+?\?)", sec):
-                q_text = qm.group(1).strip()
-                if q_text and "60-second look back" not in q_text.lower():
-                    questions.append(q_text)
-        q_block = (
-            "\n  - ".join([""] + questions[:2])
-            if questions
-            else "\n  - (No questions parsed; prompt recall of the core primitive.)"
-        )
+            marker_idx = sec.lower().find("today's 2 questions")
+            verbatim_qa = sec[marker_idx:].strip() if marker_idx != -1 else sec.strip()
         return (
             True,
-            f"Title: {title_line} (file: teardowns/{latest.name})\n  Prior Recall Questions:{q_block}",
+            f"Title: {title_line} (file: teardowns/{latest.name})\n{verbatim_qa}",
         )
     except Exception:
         return True, f"teardowns/{latest.name}"
@@ -218,8 +211,9 @@ def call_gemini_with_retry(
 # Fetching & Parsing (Preserving Code Blocks + Section Inventory)
 # ---------------------------------------------------------------------------
 def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
-    candidates: List[Dict[str, str]] = []
+    """Collect up to 2 unseen items per feed, then round-robin interleave so no feed starves later ones."""
     seen_set = set(seen_urls)
+    buckets: List[List[Dict[str, str]]] = []
 
     for feed_url in PRIMARY_RSS_FEEDS:
         try:
@@ -231,7 +225,10 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
             continue
 
         items = root.findall(".//item") or root.findall(f".//{ATOM_NS}entry")
-        for item in items[:2]:
+        bucket: List[Dict[str, str]] = []
+        for item in items:
+            if len(bucket) >= 2:
+                break
             title_el = item.find("title")
             if title_el is None:
                 title_el = item.find(f"{ATOM_NS}title")
@@ -256,7 +253,7 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
             if desc_el is not None and desc_el.text:
                 summary = BeautifulSoup(desc_el.text, "html.parser").get_text(" ", strip=True)[:800]
 
-            candidates.append(
+            bucket.append(
                 {
                     "title": title,
                     "url": link,
@@ -264,10 +261,15 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
                     "summary": summary,
                 }
             )
-            if len(candidates) >= MAX_CANDIDATES_TO_VET:
-                return candidates
+        if bucket:
+            buckets.append(bucket)
 
-    return candidates
+    interleaved: List[Dict[str, str]] = []
+    for slot in range(2):
+        for bucket in buckets:
+            if slot < len(bucket):
+                interleaved.append(bucket[slot])
+    return interleaved[:MAX_CANDIDATES_TO_VET]
 
 
 def fetch_article_bundle(url: str) -> Dict[str, object]:
@@ -551,8 +553,8 @@ NON-NEGOTIABLE RULES:
 2. **VERBATIM ARTIFACTS:** Keep ALL key HTTP requests, headers, payloads, commands, logs, and code snippets verbatim in fenced code blocks. Synthesize surrounding narrative crisply, never drop the wire-level bytes/requests.
 3. **NO GLOSSARY BLEED OR ORPHANS:** Define 3-5 terms in the Foundational Glossary formatted as `- **Term:** definition`. Every term MUST literally appear in the article text AND MUST be actively dissected in Section 2.
 4. **DETECTION-FIRST BRIDGE:** Translate the article's exact primitives into concrete log sources, fields, and hunting queries (AWS/Cloud/SaaS + macOS).
-5. **TESTABLE MAC LAB:** In Section 4, provide a working, benign local simulation (never pass raw `\\n` into Python's `send_header()`—use raw sockets for CRLF/LF simulation). Always include an exact `curl -i` or DevTools verification step and a 1-line cleanup command.
-6. **REAL SPACED RECALL:** In Section 5, use the exact Prior Recall Questions provided below (never claim "First teardown" if a previous teardown is supplied).
+5. **DOMAIN-ADAPTIVE MAC LAB:** In Section 4, write a 15-30 line benign Python 3 script tailored to the EXACT mechanism of this report — e.g., binary header/struct parsing for OS/Windows/Linux internals, mock IAM/OAuth/MCP JSON schema validation for Cloud/AI reports, or raw socket bytes ONLY when the report itself is about HTTP/wire parsing — NEVER spawn an HTTP server unless the article itself is about HTTP. Always include an explicit verification command and a 1-line cleanup command.
+6. **VERBATIM SPACED RECALL:** In Section 5's `60-Second Look Back`, copy the exact Prior Recall Questions AND `<details>` answer blocks supplied below verbatim — NEVER rewrite or guess answers from memory. Never claim "First teardown" if a previous teardown is supplied.
 
 {feedback_block}
 
@@ -674,6 +676,21 @@ Respond with ONLY valid JSON:
     score = int(result.get("score", 0))
     critique = result.get("critique", "")
     explainers = result.get("supplemental_explainers_md", "").strip()
+
+    # Deterministic Markdown link enforcement for Section 6 (Tavily External Explainers)
+    if explainers and not re.search(r"\[[^\]]+\]\(https?://[^)]+\)", explainers):
+        try:
+            tavily_items = json.loads(tavily_results_json) if tavily_results_json else []
+            if tavily_items:
+                bullets = [
+                    f"- [{item.get('title', 'External Reference').strip()}]({item.get('url', '').strip()}) — {(item.get('content', '') or '').strip()[:180]}..."
+                    for item in tavily_items[:2]
+                    if item.get("url")
+                ]
+                if bullets:
+                    explainers = "## 6. Supplemental External Explainers (Tavily Open-Web)\n\n" + "\n".join(bullets)
+        except Exception:
+            pass
 
     # HARD ENFORCEMENT: LLM cannot rubber-stamp past deterministic Python failures
     if prog_critical:
