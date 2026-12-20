@@ -48,14 +48,23 @@ README_FILE = REPO_ROOT / "README.md"
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 PRIMARY_RSS_FEEDS = [
-    "https://thedfirreport.com/feed/",
-    "https://portswigger.net/research/rss",
-    "https://googleprojectzero.blogspot.com/feeds/posts/default?alt=rss",
-    "https://labs.watchtowr.com/rss/",
+    # Pillar 1: Cloud & AI / Agentic Security
+    "https://www.wiz.io/blog/tag/research/rss",
+    "https://blog.trailofbits.com/feed/",
+    "https://embracethered.com/blog/index.xml",
+    # Pillar 2: Threat Intel, Mandiant / FLARE & GTIG
+    "https://feeds.feedburner.com/threatintelligence/pvexyqv7v0v",
     "https://blog.sekoia.io/feed/",
-    "https://www.huntress.com/blog/rss.xml",
     "https://unit42.paloaltonetworks.com/feed/",
+    "https://www.huntress.com/blog/rss.xml",
     "https://redcanary.com/blog/feed/",
+    # Pillar 3: Zero-Day, Protocol & Edge Exploitation
+    "https://portswigger.net/research/rss",
+    "https://labs.watchtowr.com/rss/",
+    "https://blog.assetnote.io/feed.xml",
+    "https://googleprojectzero.blogspot.com/feeds/posts/default?alt=rss",
+    # Pillar 4: Full Intrusion DFIR
+    "https://thedfirreport.com/feed/",
 ]
 
 NOISY_TAVILY_DOMAINS = (
@@ -84,7 +93,7 @@ IGNORED_HEADINGS = {
     "comments",
 }
 
-MAX_CANDIDATES_TO_VET = 10
+MAX_CANDIDATES_TO_VET = 16
 MIN_CRITIC_SCORE = 8
 MAX_ARTICLE_CHARS = 120000
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; ThreatResearchRnDBot/1.0)"}
@@ -222,7 +231,7 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
             continue
 
         items = root.findall(".//item") or root.findall(f".//{ATOM_NS}entry")
-        for item in items[:3]:
+        for item in items[:2]:
             title_el = item.find("title")
             if title_el is None:
                 title_el = item.find(f"{ATOM_NS}title")
@@ -485,8 +494,14 @@ def station_2_vet_candidates(
 Evaluate these candidate articles and pick ONLY ONE article that is genuine primary technical research.
 
 AUTO-REJECT rules:
-- Reject CVE news recaps, patch advisories, press releases, "threat landscape" summaries, or product marketing.
-- Only approve if the article is likely to contain concrete technical artifacts (commands, payloads, HTTP/TLS headers, log snippets, Event IDs, code/script snippets, parser quirks, or a real discovery walkthrough).
+- Reject vendor product launches or feature announcements (e.g., "Introducing...", "Announcing...", "Top re:Invent Announcements", pricing/roadmap posts).
+- Reject CVE news recaps, patch advisories, press releases, "threat landscape" summaries, or surface-level write-ups without payloads, API traces, logs, or code.
+- Only approve if the article is likely to contain concrete technical artifacts (commands, payloads, HTTP/TLS headers, API/audit logs, Event IDs, code/script snippets, parser quirks, or a real discovery walkthrough).
+
+PRIORITY BOOST (prefer these modern attack surfaces when multiple candidates pass):
+1. Cloud IAM / control planes, SaaS OAuth/token/identity chains, and supply-chain compromises
+2. LLM / agentic tool-use exploitation (MCP, RAG, prompt injection, LLMJacking, sandbox escapes)
+3. Reverse proxies / CDNs / edge infrastructure and zero-day protocol/kernel/runtime bypasses
 
 Candidates JSON:
 {json.dumps(candidates, indent=2)}
@@ -579,7 +594,8 @@ Cover EVERY technical heading from the checklist above. Keep artifacts verbatim 
 
 ## 3. Cross-Platform Detection & Hunting Bridge
 * **AWS / Cloud / SaaS Telemetry:** Concrete log sources, fields, query parameters, or headers to hunt.
-* **macOS / Local Endpoint Mapping:** How this same primitive surfaces locally on macOS.
+* **macOS / Local Endpoint Mapping:** How this same primitive surfaces locally on macOS (use macOS-native tooling like `dtrace`, `pflog`, `osquery`, or Unified Logging — do NOT cite Linux-only tools like `bpftrace` on macOS).
+* **Starter Detection Rule (Validate in Lab Before Publishing):** Provide one compact, runnable starter rule directly tied to the article's core artifact — pick the best fit: **Sigma YAML**, **AWS CloudTrail / Athena SQL**, **Google SecOps YARA-L**, or **osquery SQL** (clearly marked as an unvalidated starter draft).
 
 ## 4. Safe Personal-Mac Lab (5-10 Min)
 * **Run locally:** fenced command block (benign localhost-only simulation).
