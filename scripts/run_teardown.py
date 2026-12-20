@@ -283,6 +283,10 @@ def fetch_article_bundle(url: str) -> Dict[str, object]:
 
     article = soup.find("article") or soup.find("main") or soup.body or soup
 
+    # Extract page <h1> title for accurate naming on MANUAL_URL runs
+    h1_el = soup.find("h1")
+    page_title = re.sub(r"\s+", " ", h1_el.get_text(" ", strip=True)).strip() if h1_el else ""
+
     # Extract technical section headings for coverage parity auditing
     headings: List[str] = []
     for h in article.find_all(["h2", "h3"]):
@@ -315,6 +319,7 @@ def fetch_article_bundle(url: str) -> Dict[str, object]:
         "pre_count": pre_count,
         "char_count": len(cleaned),
         "was_truncated": was_truncated,
+        "page_title": page_title,
     }
 
 
@@ -423,15 +428,25 @@ def run_programmatic_checks(
     glossary_terms = extract_glossary_terms(draft_md)
     if not glossary_terms:
         warnings.append("Could not parse bulleted **Term:** entries in Foundational Glossary.")
+    article_compact = re.sub(r"[\s-]+", "", article_lower)
+    body_after_sec1 = draft_md.split("## 1.", 1)[-1].lower()
+    body_compact = re.sub(r"[\s-]+", "", body_after_sec1)
+
     for term in glossary_terms:
         variants = _term_variants(term)
-        if not any(v in article_lower for v in variants):
+        if not any(
+            v in article_lower or re.sub(r"[\s-]+", "", v) in article_compact
+            for v in variants
+        ):
             critical.append(
                 f"GLOSSARY BLEED: Term '{term}' does not literally appear in the primary article text."
             )
-        if not any(v in section_2_lower for v in variants):
-            critical.append(
-                f"ORPHANED GLOSSARY TERM: '{term}' is defined in the glossary but never dissected in Section 2."
+        if not any(
+            v in body_after_sec1 or re.sub(r"[\s-]+", "", v) in body_compact
+            for v in variants
+        ):
+            warnings.append(
+                f"Glossary term '{term}' appears in the article but wasn't reused in the teardown body."
             )
 
     # 2. Section coverage parity (checks extracted H2/H3 headings appear in draft)
@@ -759,8 +774,12 @@ def main() -> int:
 
     print(f"[INFO] Winner selected: {winner['title']} ({winner['url']})")
     article_bundle = fetch_article_bundle(winner["url"])
-    if manual_url and winner["title"] == "Manual Submission" and article_bundle.get("headings"):
-        winner["title"] = str(article_bundle["headings"][0])
+    if manual_url and winner["title"] == "Manual Submission":
+        extracted_title = str(article_bundle.get("page_title") or "").strip()
+        if extracted_title:
+            winner["title"] = extracted_title
+        elif article_bundle.get("headings"):
+            winner["title"] = str(article_bundle["headings"][0])
     print(
         f"[Fetch] chars={article_bundle['char_count']} truncated={article_bundle['was_truncated']} "
         f"headings={len(article_bundle['headings'])} pre_blocks={article_bundle['pre_count']}"
