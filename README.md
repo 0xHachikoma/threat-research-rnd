@@ -9,4 +9,5 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
+- **2026-12-20** — [Pwned as intended: weaponizing documentation at scale](teardowns/2026-12-20-pwned-as-intended-weaponizing-documentation-at-scale.md) *(Critic Score: 10/10)*
 - **2026-12-20** — [What damage can you do with response header injection?](teardowns/2026-12-20-what-damage-can-you-do-with-response-header-injection.md) *(Critic Score: 10/10)*
