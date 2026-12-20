@@ -1,4 +1,5 @@
 [
   "https://portswigger.net/research/response-header-injection",
-  "https://portswigger.net/research/pwned-as-intended"
+  "https://portswigger.net/research/pwned-as-intended",
+  "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/"
 ]
