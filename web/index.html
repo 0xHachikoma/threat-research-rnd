@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Threat Research R&amp;D — Reader &amp; Submitter</title>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
   <style>
     :root {
       --bg: #0b0e13;
@@ -305,7 +306,7 @@
         const res = await fetch(`${RAW_BASE}/${path}?t=${Date.now()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const md = await res.text();
-        const html = marked.parse(md, { breaks: false, gfm: true });
+        const html = DOMPurify.sanitize(marked.parse(md, { breaks: false, gfm: true }));
         const ghUrl = `https://github.com/${REPO}/blob/${BRANCH}/${path}`;
         pane.innerHTML = `
           <div class="reader-toolbar">
