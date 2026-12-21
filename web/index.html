@@ -3,222 +3,379 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Threat Research R&amp;D — Reader &amp; Submitter</title>
+  <title>Threat Research R&amp;D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
   <style>
     :root {
-      --bg: #0b0e13;
-      --panel: #11161d;
-      --panel-2: #161c25;
-      --border: #252d3a;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #58a6ff;
-      --green: #3fb950;
-      --red: #f85149;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      --bg: #101011;
+      --surface: #18181a;
+      --input-bg: #151517;
+      --border: #262629;
+      --ink: #f0f0ee;
+      --body: #ccccd1;
+      --muted: #84848a;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+
+    :root[data-theme="light"] {
+      --bg: #fafafa;
+      --surface: #f1f1f3;
+      --input-bg: #ffffff;
+      --border: #e4e4e7;
+      --ink: #111113;
+      --body: #2c2c30;
+      --muted: #6e6e77;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+
+    html, body {
       background: var(--bg);
-      color: var(--text);
+      color: var(--ink);
       font-family: var(--sans);
-      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
       min-height: 100vh;
     }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .shell {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 20px 18px 56px;
+
+    #progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 1.5px;
+      width: 0%;
+      background: var(--ink);
+      z-index: 50;
+      pointer-events: none;
     }
+
+    a {
+      color: var(--ink);
+      text-decoration: underline;
+      text-decoration-color: var(--border);
+      text-underline-offset: 3px;
+    }
+    a:hover { text-decoration-color: var(--ink); }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 0 24px 96px;
+    }
+
+    /* Header */
     header {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 16px;
+      gap: 16px;
+      padding: 22px 0;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 20px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 10px rgba(63,185,80,.6);
+
+    .brand {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      cursor: pointer;
     }
-    .brand h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-    .pill {
-      font-family: var(--mono); font-size: 11px; color: var(--muted);
-      background: var(--panel-2); border: 1px solid var(--border);
-      padding: 2px 8px; border-radius: 999px;
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 13px;
     }
-    .header-meta {
-      font-size: 12px; color: var(--muted); font-family: var(--mono);
-      display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+
+    nav a, .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      background: none;
+      border: none;
+      font-family: var(--sans);
+      font-size: 13px;
+      cursor: pointer;
     }
-    .submit-card {
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; padding: 16px; margin-bottom: 20px;
+    nav a:hover, .nav-link:hover { color: var(--ink); }
+
+    .submit-btn {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 12px;
+      cursor: pointer;
     }
-    .submit-title {
-      font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em;
-      color: var(--muted); margin-bottom: 10px;
-      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    .submit-btn:hover { background: var(--surface); }
+
+    /* Collapsible submit bar */
+    .drawer {
+      display: none;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
     }
-    .submit-row {
-      display: grid; grid-template-columns: 1fr 190px auto; gap: 10px;
+    .drawer.open { display: block; }
+
+    .drawer form {
+      display: grid;
+      grid-template-columns: 1fr 170px auto;
+      gap: 8px;
     }
-    @media (max-width: 720px) { .submit-row { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      .drawer form { grid-template-columns: 1fr; }
+    }
+
     input {
-      background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      padding: 10px 12px; border-radius: 7px; font-size: 13px;
-      font-family: var(--mono); outline: none; width: 100%;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13px;
+      padding: 9px 12px;
+      outline: none;
+      width: 100%;
     }
-    input:focus { border-color: var(--accent); }
-    button.primary {
-      background: var(--accent); color: #0b0e13; border: none; border-radius: 7px;
-      padding: 10px 16px; font-weight: 600; font-size: 13px;
-      cursor: pointer; white-space: nowrap;
+    input::placeholder { color: var(--muted); }
+    input:focus { border-color: var(--ink); }
+
+    .btn-queue {
+      background: var(--ink);
+      color: var(--bg);
+      border: none;
+      border-radius: 5px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 9px 16px;
+      cursor: pointer;
+      white-space: nowrap;
     }
-    button.primary:disabled { opacity: 0.6; cursor: wait; }
-    button.primary:hover:not(:disabled) { filter: brightness(1.08); }
-    .toast {
-      margin-top: 10px; padding: 9px 12px; border-radius: 7px;
-      font-size: 12px; font-family: var(--mono); display: none;
-      border: 1px solid rgba(63,185,80,.35); background: rgba(63,185,80,.08); color: #8ee59b;
+    .btn-queue:hover:not(:disabled) { opacity: 0.85; }
+    .btn-queue:disabled { opacity: 0.5; cursor: wait; }
+
+    .status {
+      margin-top: 9px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      display: none;
     }
-    .toast.err {
-      border-color: rgba(248,81,73,.35); background: rgba(248,81,73,.08); color: #ff948d;
+    .status.err { color: var(--ink); text-decoration: underline; }
+
+    /* Index View */
+    .hero {
+      padding: 44px 0 30px;
+      max-width: 60ch;
     }
-    .grid {
-      display: grid; grid-template-columns: 340px 1fr; gap: 18px; align-items: start;
+    .hero h1 {
+      font-size: 28px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+      margin-bottom: 10px;
     }
-    @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
-    .list-card, .reader-card {
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; overflow: hidden;
+    .hero p {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--muted);
     }
-    .filter-bar {
-      padding: 12px; border-bottom: 1px solid var(--border);
-      display: flex; flex-wrap: wrap; gap: 6px;
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
     }
-    .chip {
-      font-family: var(--mono); font-size: 11px; padding: 3px 8px;
-      border-radius: 999px; border: 1px solid var(--border);
-      color: var(--muted); background: var(--bg); cursor: pointer;
+    .filter {
+      color: var(--muted);
+      cursor: pointer;
+      padding-bottom: 2px;
+      border-bottom: 1px solid transparent;
     }
-    .chip.active {
-      color: var(--accent); border-color: var(--accent);
-      background: rgba(88,166,255,.1);
+    .filter:hover { color: var(--ink); }
+    .filter.active {
+      color: var(--ink);
+      border-bottom-color: var(--ink);
     }
-    .item {
-      padding: 13px 14px; border-bottom: 1px solid var(--border);
-      cursor: pointer; transition: background .12s;
+
+    /* 4-column Google Tabular rows */
+    .row {
+      display: grid;
+      grid-template-columns: 104px 1fr 154px 48px;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--border);
+      align-items: baseline;
+      cursor: pointer;
+      transition: opacity .15s;
     }
-    .item:last-child { border-bottom: none; }
-    .item:hover { background: var(--panel-2); }
-    .item.active {
-      background: var(--panel-2); border-left: 3px solid var(--accent); padding-left: 11px;
+    .row:hover { opacity: 0.68; }
+    @media (max-width: 660px) {
+      .row { grid-template-columns: 1fr; gap: 4px; }
     }
-    .item-top {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 11px; color: var(--muted); font-family: var(--mono); margin-bottom: 4px;
+
+    .row-meta {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
     }
-    .item-title { font-size: 13.5px; font-weight: 600; margin-bottom: 6px; }
-    .item-tags { display: flex; flex-wrap: wrap; gap: 5px; font-family: var(--mono); font-size: 10.5px; }
-    .tag {
-      padding: 1px 6px; border-radius: 4px;
-      background: rgba(88,166,255,.1); color: var(--accent);
-      border: 1px solid rgba(88,166,255,.2);
+    .row-score { text-align: right; }
+    @media (max-width: 660px) { .row-score { text-align: left; } }
+
+    .row-title {
+      font-size: 15.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      line-height: 1.4;
+      color: var(--ink);
     }
-    .score { color: var(--green); font-weight: 600; }
+
     .empty {
-      padding: 28px 20px; color: var(--muted); font-size: 13px; text-align: center;
+      padding: 36px 0;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.65;
     }
-    .reader-body {
-      padding: 22px 24px 32px; font-size: 14.5px;
+
+    /* Article View */
+    .article-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 28px 0 20px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
     }
-    .reader-body h1 {
-      font-size: 21px; line-height: 1.3; margin-bottom: 12px;
-      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    .article-top a, .back-link {
+      color: var(--muted);
+      text-decoration: none;
+      cursor: pointer;
     }
-    .reader-body h2 {
-      font-size: 16px; color: var(--accent); margin: 24px 0 10px;
-      padding-top: 12px; border-top: 1px solid var(--border);
+    .article-top a:hover, .back-link:hover { color: var(--ink); }
+
+    article {
+      max-width: 66ch;
+      margin: 0 auto;
     }
-    .reader-body h3 { font-size: 14.5px; margin: 16px 0 6px; color: var(--text); }
-    .reader-body p { margin-bottom: 10px; color: #d1d7de; }
-    .reader-body ul, .reader-body ol { padding-left: 20px; margin-bottom: 12px; color: #d1d7de; }
-    .reader-body li { margin-bottom: 5px; }
-    .reader-body blockquote {
-      border-left: 3px solid var(--green); background: rgba(63,185,80,.07);
-      padding: 8px 12px; border-radius: 0 6px 6px 0; margin-bottom: 14px; font-size: 13px;
+
+    .prose {
+      font-size: 15.5px;
+      line-height: 1.72;
+      color: var(--body);
     }
-    .reader-body code {
-      font-family: var(--mono); font-size: 12.5px;
-      background: #070a0e; border: 1px solid var(--border);
-      padding: 1px 5px; border-radius: 4px; color: #e2e8f0;
+    .prose h1 {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.24;
+      color: var(--ink);
+      margin-bottom: 18px;
     }
-    .reader-body pre {
-      background: #070a0e; border: 1px solid var(--border);
-      border-radius: 8px; padding: 13px; overflow-x: auto; margin: 10px 0 14px;
+    .prose h2 {
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 40px 0 12px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
     }
-    .reader-body pre code { border: none; padding: 0; background: transparent; font-size: 12.5px; }
-    .reader-body hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
-    .reader-body details {
-      background: var(--bg); border: 1px solid var(--border);
-      border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13.5px;
+    .prose h3 {
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 24px 0 8px;
     }
-    .reader-body summary { cursor: pointer; color: var(--accent); font-weight: 500; }
-    .reader-toolbar {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 24px; border-bottom: 1px solid var(--border);
-      background: var(--panel-2); font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    .prose p { margin-bottom: 16px; }
+    .prose ul, .prose ol { padding-left: 20px; margin-bottom: 18px; }
+    .prose li { margin-bottom: 6px; }
+    .prose strong { color: var(--ink); font-weight: 600; }
+    .prose blockquote {
+      border-left: 2px solid var(--border);
+      padding-left: 16px;
+      margin: 20px 0;
+      color: var(--muted);
+      font-size: 14.5px;
     }
+    .prose code {
+      font-family: var(--mono);
+      font-size: 13px;
+      background: var(--surface);
+      padding: 2px 5px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+    .prose pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 15px 16px;
+      overflow-x: auto;
+      margin: 18px 0 22px;
+      line-height: 1.55;
+    }
+    .prose pre code { background: transparent; padding: 0; font-size: 12.5px; }
+    .prose hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+    .prose details {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .prose details + details { border-top: none; margin-top: -10px; }
+    .prose summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+    .prose details[open] summary { margin-bottom: 10px; }
+    .prose table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+      font-size: 13.5px;
+    }
+    .prose th, .prose td {
+      text-align: left;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .prose th { color: var(--ink); font-weight: 600; }
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div id="progress"></div>
+  <div class="container">
     <header>
-      <div class="brand">
-        <span class="dot"></span>
-        <h1>Threat Research R&amp;D</h1>
-        <span class="pill">0xHachikoma · v5</span>
-      </div>
-      <div class="header-meta">
-        <a href="https://github.com/0xHachikoma/threat-research-rnd/actions" target="_blank" rel="noopener">Actions Runs ↗</a>
-        <a href="https://github.com/0xHachikoma/threat-research-rnd" target="_blank" rel="noopener">GitHub Repo ↗</a>
-        <span>Tue &amp; Thu · 06:00 IST</span>
-      </div>
+      <span class="brand" id="homeLink">Threat Research R&amp;D</span>
+      <nav>
+        <a href="https://github.com/0xHachikoma/threat-research-rnd/actions" target="_blank" rel="noopener">Runs</a>
+        <a href="https://github.com/0xHachikoma/threat-research-rnd" target="_blank" rel="noopener">GitHub</a>
+        <button class="nav-link" id="themeToggle" type="button">Light</button>
+        <button class="submit-btn" id="toggleSubmit" type="button">Submit</button>
+      </nav>
     </header>
 
-    <section class="submit-card">
-      <div class="submit-title">
-        <span>Manual Teardown Queue → GitHub Actions</span>
-        <span style="font-family:var(--mono);color:var(--green)">POST /api/submit · PAT server-side</span>
-      </div>
-      <form class="submit-row" id="submitForm">
-        <input id="urlInput" type="url" placeholder="https://www.wiz.io/blog/ai-infrastructure-honeypot" required />
+    <div class="drawer" id="drawer">
+      <form id="submitForm">
+        <input id="urlInput" type="url" placeholder="https://example.com/research-post" required />
         <input id="passInput" type="password" placeholder="Passcode" autocomplete="current-password" required />
-        <button class="primary" id="submitBtn" type="submit">Generate Teardown</button>
+        <button class="btn-queue" id="submitBtn" type="submit">Queue</button>
       </form>
-      <div id="toast" class="toast"></div>
-    </section>
-
-    <div class="grid">
-      <aside class="list-card">
-        <div class="filter-bar" id="filterBar"></div>
-        <div id="itemList"><div class="empty">Loading index from GitHub…</div></div>
-      </aside>
-      <main class="reader-card" id="readerPane">
-        <div class="empty">Select a teardown from the list to read.</div>
-      </main>
+      <div id="status" class="status"></div>
     </div>
+
+    <main id="app">
+      <div class="empty">Loading index…</div>
+    </main>
   </div>
 
   <script>
@@ -226,15 +383,35 @@
     const BRANCH = "main";
     const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
     const PASS_KEY = "rnd_submit_passcode";
+    const THEME_KEY = "rnd_theme";
 
-    // Restore saved passcode on your personal device
+    const themeBtn = document.getElementById("themeToggle");
+    function applyTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      themeBtn.textContent = t === "light" ? "Dark" : "Light";
+      localStorage.setItem(THEME_KEY, t);
+    }
+    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+    themeBtn.addEventListener("click", () => {
+      applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+    });
+
     const passEl = document.getElementById("passInput");
     const savedPass = localStorage.getItem(PASS_KEY);
     if (savedPass) passEl.value = savedPass;
 
+    const drawer = document.getElementById("drawer");
+    document.getElementById("toggleSubmit").addEventListener("click", () => {
+      if (drawer.classList.toggle("open")) document.getElementById("urlInput").focus();
+    });
+
     let items = [];
     let activeTag = "all";
-    let activePath = null;
+    let view = "index";
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+    }
 
     function parseReadmeIndex(md) {
       const marker = "<!-- TEARDOWN_INDEX -->";
@@ -247,7 +424,7 @@
         const [, date, title, path, rest] = m;
         const minsMatch = rest.match(/~(\d+\s*min)/i);
         const scoreMatch = rest.match(/(\d+\/10)/);
-        const tags = [...rest.matchAll(/`(#[a-z0-9-]+)`/gi)].map(t => t[1].toLowerCase());
+        const tags = [...rest.matchAll(/`(#[a-z0-9-]+)`/gi)].map(t => t[1].toLowerCase().replace(/^#/, ""));
         entries.push({
           date: date.trim(),
           title: title.trim(),
@@ -260,92 +437,97 @@
       return entries;
     }
 
-    function renderFilters() {
+    function renderIndex() {
+      view = "index";
+      document.getElementById("progress").style.width = "0%";
       const tagSet = new Set();
       items.forEach(i => i.tags.forEach(t => tagSet.add(t)));
       const tags = ["all", ...Array.from(tagSet).sort()];
-      const bar = document.getElementById("filterBar");
-      bar.innerHTML = tags.map(tag =>
-        `<span class="chip ${tag === activeTag ? "active" : ""}" data-tag="${tag}">${tag}</span>`
-      ).join("");
-    }
-
-    function renderList() {
-      const list = document.getElementById("itemList");
       const filtered = activeTag === "all" ? items : items.filter(i => i.tags.includes(activeTag));
-      if (!items.length) {
-        list.innerHTML = `<div class="empty">No teardowns indexed yet.<br/>Submit a URL above or wait for Tuesday 06:00 IST.</div>`;
-        return;
-      }
-      if (!filtered.length) {
-        list.innerHTML = `<div class="empty">No teardowns tagged <code>${activeTag}</code>.</div>`;
-        return;
-      }
-      list.innerHTML = filtered.map(i => `
-        <div class="item ${i.path === activePath ? "active" : ""}" data-path="${i.path}">
-          <div class="item-top">
-            <span>${i.date}${i.mins ? " · ~" + i.mins : ""}</span>
-            <span class="score">${i.score}</span>
-          </div>
-          <div class="item-title">${escapeHtml(i.title)}</div>
-          <div class="item-tags">${i.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>
+
+      const app = document.getElementById("app");
+      app.innerHTML = `
+        <section class="hero">
+          <h1>Research Teardowns</h1>
+          <p>Single-source wire-level dissections of cloud, kernel, web, and AI infrastructure research. Published Tue &amp; Thu · 06:00 IST.</p>
+        </section>
+        ${items.length ? `<div class="filters" id="filterBar">${tags.map(t =>
+          `<span class="filter ${t === activeTag ? "active" : ""}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`
+        ).join("")}</div>` : ""}
+        <div id="itemList">
+          ${!items.length
+            ? `<div class="empty">No teardowns indexed yet.<br/>Use Submit above or wait for Tue / Thu 06:00 IST.</div>`
+            : filtered.map(i => {
+                const meta = [i.tags[0] || "", i.mins ? i.mins : ""].filter(Boolean).join(" · ");
+                return `
+                  <div class="row" data-path="${escapeHtml(i.path)}">
+                    <span class="row-meta">${escapeHtml(i.date)}</span>
+                    <span class="row-title">${escapeHtml(i.title)}</span>
+                    <span class="row-meta">${escapeHtml(meta)}</span>
+                    <span class="row-meta row-score">${escapeHtml(i.score)}</span>
+                  </div>
+                `;
+              }).join("")
+          }
         </div>
-      `).join("");
+      `;
+
+      const bar = document.getElementById("filterBar");
+      if (bar) {
+        bar.addEventListener("click", (e) => {
+          if (!e.target.classList.contains("filter")) return;
+          activeTag = e.target.dataset.tag;
+          renderIndex();
+        });
+      }
+
+      document.getElementById("itemList").addEventListener("click", (e) => {
+        const row = e.target.closest(".row");
+        if (!row) return;
+        openTeardown(row.dataset.path);
+      });
     }
 
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-    }
-
-    async function loadTeardown(path) {
-      activePath = path;
-      renderList();
-      const pane = document.getElementById("readerPane");
-      pane.innerHTML = `<div class="empty">Loading <code>${escapeHtml(path)}</code>…</div>`;
+    async function openTeardown(path) {
+      view = "article";
+      const app = document.getElementById("app");
+      app.innerHTML = `<div class="empty">Loading…</div>`;
+      window.scrollTo({ top: 0 });
       try {
         const res = await fetch(`${RAW_BASE}/${path}?t=${Date.now()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const md = await res.text();
         const html = DOMPurify.sanitize(marked.parse(md, { breaks: false, gfm: true }));
         const ghUrl = `https://github.com/${REPO}/blob/${BRANCH}/${path}`;
-        pane.innerHTML = `
-          <div class="reader-toolbar">
-            <span>${escapeHtml(path)}</span>
-            <a href="${ghUrl}" target="_blank" rel="noopener">View on GitHub ↗</a>
+        app.innerHTML = `
+          <div class="article-top">
+            <span class="back-link" id="backBtn">← All teardowns</span>
+            <a href="${ghUrl}" target="_blank" rel="noopener">GitHub ↗</a>
           </div>
-          <div class="reader-body">${html}</div>
+          <article class="prose">${html}</article>
         `;
+        document.getElementById("backBtn").addEventListener("click", renderIndex);
+        updateProgress();
       } catch (err) {
-        pane.innerHTML = `<div class="empty">Could not load teardown (${escapeHtml(err.message)}).</div>`;
+        app.innerHTML = `
+          <div class="article-top"><span class="back-link" id="backBtn">← All teardowns</span></div>
+          <div class="empty">Could not load (${escapeHtml(err.message)}).</div>
+        `;
+        document.getElementById("backBtn").addEventListener("click", renderIndex);
       }
     }
 
-    async function init() {
-      try {
-        const res = await fetch(`${RAW_BASE}/README.md?t=${Date.now()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const readme = await res.text();
-        items = parseReadmeIndex(readme);
-        renderFilters();
-        renderList();
-        if (items.length) await loadTeardown(items[0].path);
-      } catch (err) {
-        document.getElementById("itemList").innerHTML =
-          `<div class="empty">Failed to load README index (${escapeHtml(err.message)}).</div>`;
-      }
+    function updateProgress() {
+      const bar = document.getElementById("progress");
+      if (view !== "article") { bar.style.width = "0%"; return; }
+      const h = document.documentElement.scrollHeight - window.innerHeight;
+      bar.style.width = h > 0 ? Math.min(100, (window.scrollY / h) * 100) + "%" : "0%";
     }
+    window.addEventListener("scroll", updateProgress, { passive: true });
 
-    document.getElementById("filterBar").addEventListener("click", (e) => {
-      if (!e.target.classList.contains("chip")) return;
-      activeTag = e.target.dataset.tag;
-      renderFilters();
-      renderList();
-    });
-
-    document.getElementById("itemList").addEventListener("click", (e) => {
-      const card = e.target.closest(".item");
-      if (!card) return;
-      loadTeardown(card.dataset.path);
+    document.getElementById("homeLink").addEventListener("click", () => {
+      renderIndex();
+      window.scrollTo({ top: 0 });
     });
 
     document.getElementById("submitForm").addEventListener("submit", async (e) => {
@@ -353,11 +535,11 @@
       const url = document.getElementById("urlInput").value.trim();
       const passcode = passEl.value.trim();
       const btn = document.getElementById("submitBtn");
-      const toast = document.getElementById("toast");
+      const status = document.getElementById("status");
 
-      toast.style.display = "block";
-      toast.className = "toast";
-      toast.textContent = "Dispatching workflow…";
+      status.style.display = "block";
+      status.className = "status";
+      status.textContent = "Queueing…";
       btn.disabled = true;
 
       try {
@@ -371,14 +553,27 @@
 
         localStorage.setItem(PASS_KEY, passcode);
         document.getElementById("urlInput").value = "";
-        toast.innerHTML = `Queued! Check <a href="https://github.com/${REPO}/actions" target="_blank" rel="noopener">GitHub Actions ↗</a> (~60–90s).`;
+        status.innerHTML = `Queued — check <a href="https://github.com/${REPO}/actions" target="_blank" rel="noopener">Actions</a> (~60–90s).`;
       } catch (err) {
-        toast.className = "toast err";
-        toast.textContent = `Error: ${err.message}`;
+        status.className = "status err";
+        status.textContent = err.message;
       } finally {
         btn.disabled = false;
       }
     });
+
+    async function init() {
+      try {
+        const res = await fetch(`${RAW_BASE}/README.md?t=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const readme = await res.text();
+        items = parseReadmeIndex(readme);
+        renderIndex();
+      } catch (err) {
+        document.getElementById("app").innerHTML =
+          `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
+      }
+    }
 
     init();
   </script>
