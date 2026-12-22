@@ -817,22 +817,31 @@ def agent_5_build_companion(
 
 Target reader: Threat researcher (~4 YOE, AWS/SaaS, personal macOS laptop, non-C/C++ coder).
 
-Produce ONLY these two JSON keys (`"intro_md"` and `"closing_md"`):
-1. `"intro_md"`:
-   - `> **Before You Read (Plain-English Setup):**` 3–5 crisp lines explaining the normal world before this attack/research.
-   - `> **Mental Model:**` 1–2 crisp lines capturing the reusable core idea.
-   - `### Key Terms Glossary` — 4–6 bulleted **`**Term:**`** plain-English definitions relevant to this article (with inline `[Exact Title](Exact URL)` from Verified Concept Docs JSON when available).
+Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapping):
 
-2. `"closing_md"`:
-   - `## 2. Primitive Transfer Bridge` — 3 crisp bullets: **macOS**, **AWS / IAM / Cloud**, **SaaS / Enterprise Apps**.
-   - `## 3. Safe Personal-Mac Lab (5–10 Min)` — Safe, self-contained **Python stdlib** demo (or clearly note pip dep) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and a 1-line `rm -rf /tmp/lab_demo.py` cleanup.
-   - `## 4. Blind Recall Check` —
-     - `**60-Second Look Back:**` copy this prior block verbatim:
-       {prev_recall_block}
-     - `**Today's 2 Questions:**` two cause-and-effect mechanism questions (NO trivia), each with `<details><summary>Reveal Answer</summary>...</details>`.
+<<<INTRO_MD>>>
+> **Before You Read (Plain-English Setup):** 3–5 crisp lines explaining the normal world before this attack/research.
+
+> **Mental Model:** 1–2 crisp lines capturing the reusable core idea.
+
+### Key Terms Glossary
+- **Term:** plain-English definition (cite `[Exact Title](Exact URL)` from Verified Concept Docs JSON when available). (4–6 bullets total)
+
+<<<CLOSING_MD>>>
+## 2. Primitive Transfer Bridge
+- **macOS:** 1–2 concrete lines
+- **AWS / IAM / Cloud:** 1–2 concrete lines
+- **SaaS / Enterprise Apps:** 1–2 concrete lines
+
+## 3. Safe Personal-Mac Lab (5–10 Min)
+Safe, self-contained **Python stdlib** demo (or clearly note pip dep) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and a 1-line `rm -rf /tmp/lab_demo.py` cleanup.
+
+## 4. Blind Recall Check
+* **60-Second Look Back:**
+{prev_recall_block}
+* **Today's 2 Questions:** Two cause-and-effect mechanism questions (NO trivia), each with `<details><summary>Reveal Answer</summary>...</details>`.
 
 NEVER invent URLs. Only cite links from Verified Concept Docs JSON below.
-Return strictly valid JSON: `{{"intro_md": "...", "closing_md": "..."}}`.
 
 Verified Concept Docs JSON:
 {docs_json}
@@ -841,18 +850,28 @@ Article Overview:
 {summary_context}
 """
 
+    intro_md = ""
+    closing_md = ""
     last_errors: List[str] = []
     for attempt in range(1, MAX_COMPANION_RETRIES + 2):
         prompt = base_prompt
         if last_errors:
             prompt += "\n\nFIX THESE EXACT TOOL-GATE ERRORS:\n" + "\n".join(f"- {e}" for e in last_errors)
         raw = call_gemini(client, prompt, temperature=0.2)
-        try:
-            payload = extract_json_payload(raw)
-            intro_md = normalize_broken_fences(str(payload.get("intro_md", "")).strip())
-            closing_md = normalize_broken_fences(str(payload.get("closing_md", "")).strip())
-        except Exception as exc:
-            last_errors = [f"Invalid JSON output: {exc}"]
+
+        if "<<<INTRO_MD>>>" in raw and "<<<CLOSING_MD>>>" in raw:
+            after_intro = raw.split("<<<INTRO_MD>>>", 1)[1]
+            intro_part, closing_part = after_intro.split("<<<CLOSING_MD>>>", 1)
+            intro_md = normalize_broken_fences(intro_part.strip())
+            closing_md = normalize_broken_fences(closing_part.strip())
+        elif "## 2. Primitive Transfer Bridge" in raw:
+            i_part, c_part = raw.split("## 2. Primitive Transfer Bridge", 1)
+            intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
+            closing_md = normalize_broken_fences(("## 2. Primitive Transfer Bridge" + c_part).strip())
+        else:
+            last_errors = ["Missing required <<<INTRO_MD>>> and <<<CLOSING_MD>>> marker lines."]
+            print(f"[Stage 5] Retry {attempt}/{MAX_COMPANION_RETRIES} due to: {last_errors}")
+            time.sleep(2)
             continue
 
         errs = validate_companion_output(intro_md + "\n\n" + closing_md, allowed_urls)
@@ -862,7 +881,6 @@ Article Overview:
         print(f"[Stage 5] Retry {attempt}/{MAX_COMPANION_RETRIES} due to: {errs}")
         time.sleep(2)
 
-    # Best-effort safe strip if only unverified URLs remained
     intro_md = strip_unverified_links(intro_md, allowed_urls)
     closing_md = strip_unverified_links(closing_md, allowed_urls)
     return {"intro_md": intro_md, "closing_md": closing_md}
