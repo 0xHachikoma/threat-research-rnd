@@ -397,8 +397,13 @@ def fetch_article_bundle(url: str) -> Dict[str, object]:
 
     article = soup.find("article") or soup.find("main") or soup.body or soup
 
+    og_el = soup.find("meta", property="og:title")
+    og_title = (og_el.get("content") or "").strip() if og_el else ""
     h1_el = soup.find("h1")
-    page_title = re.sub(r"\s+", " ", h1_el.get_text(" ", strip=True)).strip() if h1_el else ""
+    h1_title = re.sub(r"\s+", " ", h1_el.get_text(" ", strip=True)).strip() if h1_el else ""
+    t_el = soup.find("title")
+    doc_title = re.sub(r"\s+", " ", t_el.get_text(" ", strip=True)).split("|")[0].strip() if t_el else ""
+    page_title = og_title or (h1_title if h1_title.lower() not in {"background", "introduction", "overview"} else "") or doc_title or h1_title
 
     headings: List[str] = []
     for h in article.find_all(["h2", "h3"]):
@@ -707,7 +712,7 @@ def run_programmatic_checks(
         )
 
     # 7. Safe Personal-Mac Lab checks
-    if re.search(r"```(?:cat|python3?\s+/tmp|bash\s+cat)", section_4):
+    if re.search(r"(?m)^```(?:cat\b|python3?\s+/tmp|bash\s+cat)", section_4):
         critical.append(
             "BROKEN FENCE TAG: Section 4 puts a shell command on the opening ``` line (e.g., ```cat << 'EOF'). Put ```bash on its own line first."
         )
@@ -905,7 +910,8 @@ rm -rf /tmp/lab_demo.py /tmp/<any_lab_dir>
 * **60-Second Look Back:** Exact verbatim Q&A block from the previous teardown (or "First teardown — no prior recall yet." ONLY if none was supplied).
 * **Today's 2 Questions:** Two mechanism questions with `<details><summary>Reveal Answer</summary>...</details>`.
 """
-    return call_gemini_with_retry(client, prompt, temperature=0.2)
+    raw_md = call_gemini_with_retry(client, prompt, temperature=0.2)
+    return re.sub(r"(?m)^```(cat\b|python3?\s+/tmp)", r"```bash\n\1", raw_md)
 
 
 def station_4_independent_critic(
