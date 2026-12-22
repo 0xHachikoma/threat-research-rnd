@@ -9,7 +9,3 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
-- [ ] **2026-12-22** — [Gemini Titanium: Frontier AI for Penetration Testing | Wiz Blog](teardowns/2026-12-22-gemini-titanium-frontier-ai-for-penetration-test.md) · ~6 min · 0 docs · 0 Q&As
-- [ ] **2026-12-22** — [detecting-artex-intrusions](teardowns/2026-12-22-detecting-artex-intrusions.md) · ~8 min · 3 docs · 0 Q&As
-- [2026-12-22] [Fast (Loud) and Furious: ARTEX Intrusions Leave Behind a Noisy Trail](teardowns/2026-12-22-fast-loud-and-furious-artex-intrusions-leave-beh.md) — v7 verbatim · 2 docs · 4 Q&As
-- [ ] **2026-12-22** — [Heartbreaker 💔](teardowns/2026-12-22-heartbreaker.md) · ~8 min · `#ai-security` `#supply-chain` `#macos` *(Critic: 10/10)*

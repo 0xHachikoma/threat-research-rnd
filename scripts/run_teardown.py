@@ -1601,9 +1601,34 @@ def fetch_latest_rss_candidate(seen_urls: Set[str]) -> Optional[str]:
     return cands[0] if cands else None
 
 
+_INDEX_LINK_RE = re.compile(r"\((teardowns/[^)\s]+\.md)\)")
+
+
+def prune_readme_index() -> int:
+    """Remove any README.md index entries pointing to deleted teardowns/*.md files."""
+    if not README_FILE.exists():
+        return 0
+    lines = README_FILE.read_text(encoding="utf-8").splitlines()
+    kept: List[str] = []
+    removed = 0
+    for line in lines:
+        m = _INDEX_LINK_RE.search(line)
+        if m and line.lstrip().startswith("- "):
+            rel = m.group(1)
+            if not (REPO_ROOT / rel).exists():
+                removed += 1
+                continue
+        kept.append(line)
+    if removed:
+        README_FILE.write_text("\n".join(kept) + "\n", encoding="utf-8")
+        print(f"[README] Pruned {removed} dead teardown link(s).")
+    return removed
+
+
 def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> None:
     if not README_FILE.exists():
         return
+    prune_readme_index()
     txt = README_FILE.read_text(encoding="utf-8")
     entry = f"- [ ] **{date_str}** — [{title}]({rel_path}) · {meta}"
     if rel_path in txt:
@@ -1764,7 +1789,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Threat Research Teardown Pipeline v7")
     parser.add_argument("--local", help="Run locally on a single URL without touching repo files.")
     parser.add_argument("--out", default="/tmp/teardown_v7.md", help="Output path for --local mode.")
+    parser.add_argument("--sync-readme", action="store_true", help="Prune dead teardown links from README.md and exit.")
     args = parser.parse_args()
+
+    if args.sync_readme:
+        prune_readme_index()
+        return 0
 
     if args.local:
         return run_pipeline(args.local.strip(), local_out=Path(args.out))
