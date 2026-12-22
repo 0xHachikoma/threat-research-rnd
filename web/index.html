@@ -452,9 +452,10 @@
       const section = idx !== -1 ? md.slice(idx + marker.length) : md;
       const entries = [];
       for (const line of section.split("\n")) {
-        const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?\*\*([^*]+)\*\*\s*—\s*\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
+        const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–-]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
         if (!m) continue;
-        const [, date, title, path, rest] = m;
+        const [, dateV6, dateV7, title, path, rest] = m;
+        const date = dateV6 || dateV7;
         const minsMatch = rest.match(/~(\d+\s*min)/i);
         const scoreMatch = rest.match(/(\d+\/10)/);
         const tags = [...rest.matchAll(/`(#[a-z0-9-]+)`/gi)].map(t => t[1].toLowerCase().replace(/^#/, ""));
