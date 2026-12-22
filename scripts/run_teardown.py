@@ -44,7 +44,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup, Tag
@@ -429,7 +429,7 @@ Numbered page Markdown:
 """
     try:
         raw_resp = call_gemini(client, prompt, temperature=0.0)
-        parsed = extract_json_object(raw_resp)
+        parsed = extract_json_payload(raw_resp)
         if not isinstance(parsed, dict):
             return "", raw_md
         start_ln = int(parsed.get("start_line") or 1)
