@@ -59,7 +59,7 @@ from tavily import TavilyClient
 MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
-STATE_FILE = REPO_ROOT / "seen_urls.json"
+STATE_FILE = REPO_ROOT / "data" / "seen_urls.json"
 README_FILE = REPO_ROOT / "README.md"
 
 HTTP_HEADERS = {
@@ -1436,6 +1436,7 @@ def load_seen_urls() -> List[str]:
 
 
 def save_seen_urls(urls: List[str]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(sorted(set(urls)), indent=2) + "\n", encoding="utf-8")
 
 
@@ -1452,8 +1453,110 @@ def get_previous_recall_block() -> str:
     return "First teardown — no prior recall yet."
 
 
-def fetch_latest_rss_candidate(seen_urls: Set[str]) -> Optional[str]:
+MAX_CANDIDATES_PER_RUN = 8
+
+_TECH_ARTIFACT_RE = re.compile(
+    r"(?i)("
+    r"\bCVE-\d{4}-\d{4,7}\b|"
+    r"\bEvent\s*ID\s*[:=]?\s*\d{3,5}\b|"
+    r"\b[0-9a-f]{32}\b|\b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b|"
+    r"(?:HKLM|HKCU|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\[^\s]+|"
+    r"(?:/Library/|/System/|/usr/bin/|/etc/|C:\\Windows\\|C:\\Users\\)[^\s]+|"
+    r"\b(?:syscall|ioctl|mach_msg|ntdll|kernel32|xp_cmdshell|powershell\.exe|cmd\.exe|"
+    r"LSASS|Winlogon|launchd|LaunchDaemon|LaunchAgent|cron|sudoers|bpf|ptrace|mmap|"
+    r"0x[0-9a-fA-F]{4,}|T\d{4}(?:\.\d{3})?)\b"
+    r")"
+)
+
+
+def count_technical_artifacts(article: Dict[str, Any]) -> int:
+    chunks: List[str] = []
+    for sec in article.get("sections", []):
+        for blk in sec.get("blocks", []):
+            chunks.append(str(blk.get("text", "")))
+    text = "\n".join(chunks)
+    return len(set(m.group(0).lower() for m in _TECH_ARTIFACT_RE.finditer(text)))
+
+
+def stage_0_5_depth_gate(client: genai.Client, article: Dict[str, Any]) -> Tuple[bool, str, int, str]:
+    """
+    Returns (accepted, category, score_1_to_10, reason).
+    Hard-rejects product announcements, partnerships, PR, roundups, and opinion pieces.
+    """
+    prose_words = int(article.get("prose_words", 0))
+    code_blocks = int(article.get("code_count", 0))
+    artifact_hits = count_technical_artifacts(article)
+    headings = [s.get("heading", "") for s in article.get("sections", [])]
+
+    if prose_words < 250:
+        return False, "too-short", 1, f"Only {prose_words} prose words (< 250 minimum)."
+
+    if code_blocks == 0 and artifact_hits < 2:
+        return (
+            False,
+            "no-technical-artifacts",
+            2,
+            f"0 code blocks and only {artifact_hits} technical artifact hit(s) (CVEs/Event IDs/paths/hashes/APIs).",
+        )
+
+    preview_parts: List[str] = []
+    for sec in article.get("sections", []):
+        preview_parts.append(f"## {sec.get('heading', '')}")
+        for blk in sec.get("blocks", []):
+            if blk.get("type") in ("prose", "list", "table"):
+                preview_parts.append(str(blk.get("text", ""))[:500])
+            elif blk.get("type") == "code":
+                preview_parts.append("[CODE BLOCK]")
+    preview = "\n".join(preview_parts)[:4500]
+
+    prompt = f"""You are the strict admission gatekeeper for a threat research R&D teardown pipeline.
+Your ONLY job is to REJECT fluff, marketing, product announcements, partnership posts, news roundups, and high-level opinion pieces.
+
+Title: {article.get('title', '')}
+Stats: prose_words={prose_words}, code_blocks={code_blocks}, technical_artifact_hits={artifact_hits}
+Section Headings: {json.dumps(headings)}
+
+Article Excerpt:
+{preview}
+
+ACCEPT (keep=true, score >= 6) ONLY if the post teaches concrete, reproducible technical mechanics:
+- Vulnerability root cause / exploit mechanics
+- Malware / stealer / rootkit / macOS / Windows / Linux internals or reverse engineering
+- Real intrusion analysis, command chains, telemetry, Event IDs, or detection logic
+- Cloud / SaaS / IAM / AI-security attack mechanics with concrete payloads, configs, or proofs-of-concept
+
+REJECT (keep=false) if it is primarily:
+- product-announcement (launching/announcing a model, tool, feature, or availability)
+- pr-partnership (collaboration, funding, acquisition, award, webinar, event recap)
+- news-roundup (weekly/monthly summary of other people's blogs)
+- opinion (policy, ethics, "responsible use", high-level predictions without mechanics)
+- too-high-level (talks about attacks conceptually without real technical details)
+
+Return ONLY valid JSON:
+{{"keep": true|false, "category": "deep-research|product-announcement|pr-partnership|news-roundup|opinion|too-high-level", "score": <1-10 int>, "reason": "<1 crisp sentence>"}}"""
+
+    try:
+        raw = call_gemini(client, prompt, temperature=0.0)
+        parsed = extract_json_payload(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("Non-dict gate response")
+        keep = bool(parsed.get("keep", False))
+        category = str(parsed.get("category", "unknown")).strip().lower()
+        score = int(parsed.get("score", 0))
+        reason = str(parsed.get("reason", "")).strip() or "No reason provided."
+        blocked_cats = {"product-announcement", "pr-partnership", "news-roundup", "opinion", "too-high-level"}
+        accepted = keep and score >= 6 and category not in blocked_cats
+        return accepted, category, score, reason
+    except Exception as exc:
+        print(f"[WARN] Stage 0.5 gate LLM check failed ({exc}); falling back to deterministic artifact check.")
+        return True, "gate-fallback", 6, f"Passed deterministic check (code={code_blocks}, artifacts={artifact_hits})."
+
+
+def fetch_rss_candidates(seen_urls: Set[str], max_candidates: int = 20) -> List[str]:
+    """Collect unseen URLs round-robin across RSS_FEEDS so runs rotate through different blogs."""
+    per_feed: List[List[str]] = []
     for feed_url in RSS_FEEDS:
+        items: List[str] = []
         try:
             r = requests.get(feed_url, headers=HTTP_HEADERS, timeout=15)
             if r.status_code != 200:
@@ -1461,16 +1564,41 @@ def fetch_latest_rss_candidate(seen_urls: Set[str]) -> Optional[str]:
             root = ET.fromstring(r.content)
             for item in root.findall(".//item"):
                 link = item.findtext("link")
-                if link and link.strip() not in seen_urls:
-                    return link.strip()
+                if link and link.strip() and link.strip() not in seen_urls:
+                    items.append(link.strip())
             for entry in root.findall(".//{http://www.w3.org/2005/Atom}entry"):
                 link_el = entry.find("{http://www.w3.org/2005/Atom}link")
                 href = link_el.get("href") if link_el is not None else None
-                if href and href.strip() not in seen_urls:
-                    return href.strip()
+                if href and href.strip() and href.strip() not in seen_urls:
+                    items.append(href.strip())
         except Exception:
             continue
-    return None
+        if items:
+            per_feed.append(items)
+
+    interleaved: List[str] = []
+    seen_batch: Set[str] = set()
+    idx = 0
+    while len(interleaved) < max_candidates:
+        added = False
+        for feed_items in per_feed:
+            if idx < len(feed_items):
+                url = feed_items[idx]
+                if url not in seen_batch:
+                    seen_batch.add(url)
+                    interleaved.append(url)
+                    added = True
+                    if len(interleaved) >= max_candidates:
+                        break
+        if not added:
+            break
+        idx += 1
+    return interleaved
+
+
+def fetch_latest_rss_candidate(seen_urls: Set[str]) -> Optional[str]:
+    cands = fetch_rss_candidates(seen_urls, max_candidates=1)
+    return cands[0] if cands else None
 
 
 def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> None:
@@ -1493,7 +1621,7 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
 # ---------------------------------------------------------------------------
 
 
-def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
+def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate: bool = False) -> int:
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     tavily_key = os.environ.get("TAVILY_API_KEY", "").strip()
     if not gemini_key:
@@ -1514,7 +1642,16 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
     )
     if not article["sections"]:
         print("[FAIL] Parser found 0 sections in article.")
-        return 1
+        return 2 if strict_gate else 1
+
+    print("[Stage 0.5] Running Technical Depth Gate...")
+    accepted, gate_cat, gate_score, gate_reason = stage_0_5_depth_gate(client, article)
+    status_lbl = "ACCEPT" if accepted else "REJECT"
+    print(f"[Stage 0.5] {status_lbl} ({gate_cat}, score={gate_score}/10): {gate_reason}")
+    if not accepted:
+        if strict_gate:
+            return 2
+        print("[Stage 0.5] Continuing anyway because manual/--local mode is active.")
 
     print("[Stage 1] Running Concept & Doc Scout (Tavily)...")
     verified_docs = stage_1_scout_docs(client, tavily, article)
@@ -1636,12 +1773,27 @@ def main() -> int:
     if manual_url:
         return run_pipeline(manual_url)
 
-    seen = set(load_seen_urls())
-    candidate = fetch_latest_rss_candidate(seen)
-    if not candidate:
+    seen_list = load_seen_urls()
+    seen_set = set(seen_list)
+    candidates = fetch_rss_candidates(seen_set, max_candidates=MAX_CANDIDATES_PER_RUN)
+    if not candidates:
         print("[INFO] No unseen RSS candidate found.")
         return 0
-    return run_pipeline(candidate)
+
+    for attempt, candidate in enumerate(candidates, 1):
+        print(f"[RSS] Candidate {attempt}/{len(candidates)}: {candidate}")
+        rc = run_pipeline(candidate, strict_gate=True)
+        if rc == 0:
+            return 0
+        if rc == 2:
+            print(f"[RSS] Marking rejected/empty URL as seen: {candidate}")
+            seen_list.append(candidate)
+            save_seen_urls(seen_list)
+            continue
+        return rc
+
+    print(f"[INFO] Checked {len(candidates)} candidate(s); none passed Stage 0.5 depth gate.")
+    return 0
 
 
 if __name__ == "__main__":
