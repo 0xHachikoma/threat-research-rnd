@@ -9,3 +9,4 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-22** — [Heartbreaker 💔](teardowns/2026-12-22-heartbreaker.md) · ~8 min · `#ai-security` `#supply-chain` `#macos` *(Critic: 10/10)*
