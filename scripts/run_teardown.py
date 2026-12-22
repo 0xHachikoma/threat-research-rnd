@@ -36,7 +36,9 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -665,12 +667,96 @@ def stage_1_scout_docs(
 # ---------------------------------------------------------------------------
 
 
+def _build_global_spine(article: Dict[str, Any], current_idx: int) -> str:
+    """Zero-cost global context header so Stage 2 avoids repeating prior sections."""
+    lines = [f"Article: {article['title']} (Section {current_idx + 1} of {len(article['sections'])})"]
+    for i, s in enumerate(article["sections"]):
+        marker = " ← CURRENT SECTION" if i == current_idx else ""
+        lines.append(f"  {i + 1}. {s['heading']}{marker}")
+    return "\n".join(lines)
+
+
+def _is_non_answer(answer: str) -> bool:
+    """Detects unresolved 'not disclosed' non-answers so they don't clutter the markdown."""
+    low = (answer or "").lower()
+    patterns = (
+        "does not disclose",
+        "not disclosed in the",
+        "does not explain",
+        "does not specify",
+        "not mentioned in the provided",
+        "not provided in the text",
+        "cannot be determined from the provided",
+        "outside the scope of the provided",
+    )
+    return any(pat in low for pat in patterns) and len(low.split()) < 65
+
+
+SAFE_STDLIB_IMPORTS = {
+    "os", "re", "json", "base64", "hashlib", "hmac", "plistlib",
+    "struct", "zlib", "binascii", "pathlib", "tempfile", "sys",
+    "math", "datetime", "collections", "itertools", "functools",
+    "io", "string", "secrets", "typing",
+}
+
+
+def _try_run_safe_stdlib_lab(lab_text: str) -> Optional[str]:
+    """Runs pure-stdlib one-shot lab scripts in an isolated temp dir (5s timeout)."""
+    scripts = re.findall(
+        r"cat\s+<<\s*['\"]?EOF['\"]?\s*>\s*/tmp/[^\s]+\.py\s*\n([\s\S]*?)\nEOF",
+        lab_text,
+    )
+    if not scripts:
+        scripts = re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", lab_text)
+    if not scripts:
+        return None
+
+    for code in scripts:
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return None  # Syntax error already reported by ast.parse check
+
+        imports: Set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imports.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imports.add(node.module.split(".")[0])
+
+        # Skip if any non-stdlib / network / subprocess module is used
+        if not imports.issubset(SAFE_STDLIB_IMPORTS):
+            continue
+        if re.search(r"(input\(|HTTPServer|serve_forever|~/|/Users/|/etc/|subprocess|urllib|socket)", code):
+            continue
+
+        with tempfile.TemporaryDirectory(prefix="rnd_lab_") as td:
+            script_path = Path(td) / "lab_demo.py"
+            script_path.write_text(code, encoding="utf-8")
+            try:
+                proc = subprocess.run(
+                    [sys.executable, str(script_path)],
+                    cwd=td,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+            except subprocess.TimeoutExpired:
+                return "Lab script timed out after 5s (make sure one-shot demos exit cleanly)."
+            if proc.returncode != 0:
+                err = (proc.stderr or proc.stdout or "").strip()[-300:]
+                return f"Lab runtime error (exit {proc.returncode}): {err}"
+    return None
+
+
 def agent_2_annotate_section(
     client: genai.Client,
     section: Dict[str, Any],
     verified_docs: List[Dict[str, str]],
     allowed_urls: Set[str],
     article_title: str,
+    global_spine: str = "",
 ) -> str:
     sec_md = render_section_verbatim(section)
     docs_json = json.dumps(verified_docs, indent=2)
@@ -683,9 +769,13 @@ The original text and code blocks below will ALREADY be shown verbatim above you
 Write a crisp, high-signal **Plain-English Walkthrough** annotation for ONLY this section:
 - Translate every non-obvious technical step, flag, command, binary/code nuance, and limitation into clear plain English.
 - If there are code blocks or command outputs ({code_count} in this section), walk through the key lines/flags and explain *why the researcher cared* — don't skip them!
-- Use inline Markdown citations `[Exact Title](Exact URL)` ONLY from the Verified Concept Docs JSON below when referencing background docs. NEVER invent URLs.
+- **Strict Concept-to-URL Binding:** Cite `[Exact Title](Exact URL)` ONLY from the Verified Concept Docs JSON below, and ONLY in a sentence that explicitly discusses that doc's exact `concept` field. NEVER invent URLs.
+- Use the Global Article Outline below so you don't re-define terms already covered in earlier sections.
 - Keep it concrete, readable, and free of filler ("Trust boundary broken:", buzzwords, hype).
 - Target length: proportional to the section (roughly 120–350 words of focused bullets/short paragraphs; shorter if the section is tiny).
+
+Global Article Outline:
+{global_spine}
 
 Verified Concept Docs JSON:
 {docs_json}
@@ -859,6 +949,12 @@ def validate_companion_output(companion_md: str, allowed_urls: Set[str]) -> List
     bad_urls = find_unverified_urls(companion_md, allowed_urls)
     if bad_urls:
         errors.append(f"Unverified URL(s) in companion sections: {', '.join(bad_urls[:4])}")
+
+    # CRITIC-style runtime check (pure stdlib only, 5s timeout, isolated temp dir)
+    if not errors:
+        runtime_err = _try_run_safe_stdlib_lab(lab_text)
+        if runtime_err:
+            errors.append(runtime_err)
 
     return errors
 
@@ -1128,8 +1224,9 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
     annotations: Dict[str, str] = {}
     for idx, sec in enumerate(article["sections"], 1):
         print(f"  [{idx}/{len(article['sections'])}] Annotating '{sec['heading']}'...")
+        spine = _build_global_spine(article, idx - 1)
         annotations[sec["id"]] = agent_2_annotate_section(
-            client, sec, verified_docs, allowed_urls, article["title"]
+            client, sec, verified_docs, allowed_urls, article["title"], global_spine=spine
         )
         time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
@@ -1169,7 +1266,10 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
                 allowed_urls,
                 new_doc=new_doc,
             )
-            qa_history.setdefault(sid, []).append({"question": q_text, "answer": ans})
+            if _is_non_answer(ans) and new_doc is None:
+                print(f"    [Drop Non-Answer] Skipped unresolved Q in '{sid}': {q_text[:60]}")
+            else:
+                qa_history.setdefault(sid, []).append({"question": q_text, "answer": ans})
             time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
         # After resolving final round's questions, check count cleanly

@@ -349,6 +349,39 @@
       border-bottom: 1px solid var(--border);
     }
     .prose th { color: var(--ink); font-weight: 600; }
+
+    /* Mobile & narrow-viewport polish */
+    .brand { white-space: nowrap; }
+    .prose p, .prose li, .prose a, .prose blockquote {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .prose table {
+      display: block;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .prose pre code {
+      word-break: normal;
+      overflow-wrap: normal;
+    }
+    @media (max-width: 600px) {
+      .container { padding: 0 16px 128px; }
+      header {
+        gap: 10px;
+        padding: 16px 0;
+      }
+      .brand { font-size: 13px; }
+      nav { gap: 11px; font-size: 12px; }
+      nav a[href*="/actions"] { display: none; }
+      .submit-btn { padding: 5px 9px; font-size: 12px; }
+      .prose h1 { font-size: 24px; line-height: 1.25; }
+      .prose h2 { font-size: 19px; margin-top: 32px; }
+      .prose h3 { font-size: 16px; }
+      .prose blockquote { padding: 2px 0 2px 12px; margin: 16px 0; font-size: 14px; }
+      .prose pre { padding: 12px; font-size: 12px; margin: 14px -2px; }
+      .prose code { font-size: 12px; }
+    }
   </style>
 </head>
 <body>
