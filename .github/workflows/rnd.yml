@@ -2,7 +2,7 @@ name: Automated Threat Research Teardown
 
 on:
   schedule:
-    - cron: '37 7 * * 2,4'
+    - cron: '43 0 * * 2,4'
   workflow_dispatch:
     inputs:
       manual_url:
