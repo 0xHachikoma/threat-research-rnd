@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """
-Automated 5-Station Threat Research R&D Pipeline (v5 — Reading-First & Self-Auditing)
-Upgrades in v5:
-  1. 15 verified round-robin feeds (adds Objective-See macOS + Socket Security supply chain)
-  2. Tavily authoritative-domain filtering + automatic Section 6 drop (no SEO/cert-prep junk)
-  3. Stricter Mac lab guards (catches daemon=True with no blocking loop + bare pgrep -f 'python3 -c')
-  4. True chronological previous-teardown lookup (reads top entry under TEARDOWN_INDEX, mtime fallback)
-  5. Reading-first format: 1-line Reusable Mental Model + Attack Chain Flow + trimmed Primitive Transfer
-     Section 3 + mechanism-only Blind Recall (no CVE/DLL/folder trivia)
-  6. README reading tracker: checkboxes (- [ ]), estimated read time, and topic tags
+Automated Threat Research R&D Pipeline (v6 — NotebookLM-Style Annotated Deep-Dive)
+Core principle: NEVER strip down the primary article into a cheap summary.
+Every section, code block, detour, and limitation is preserved in full and
+supplemented with verified, inline-cited official documentation fetched via Tavily.
+
+Upgrades in v6:
+  1. Station 2.5 (Concept Gap Finder): extracts 3-5 non-obvious technical concepts
+     from the primary article and fetches authoritative official docs for EACH concept
+     via Tavily (no generic title search; zero unrelated GitHub collisions).
+  2. Strict grounding / zero-hallucination URL guard: verifies every inline URL in
+     the final teardown matches either the primary report or a fetched Tavily doc.
+  3. Anti-summary depth gate: flags CRITICAL if Section 2 prose is compressed below
+     45% of a substantial source article's prose word count, or if multiple code
+     blocks are dumped back-to-back with no explanation between them.
+  4. Cleaner, human-readable prose: drops robotic per-snippet "Trust boundary broken:"
+     filler, keeps step-by-step plain-English walkthroughs + inline source citations.
+  5. Fixed Section 4 Lab guard: rejects ` ```cat << 'EOF' ` broken fence tags and
+     pointless `while True: time.sleep` loops on one-shot non-server scripts.
+  6. Expanded marketing/CTA heading filter so vendor posts don't false-fail coverage.
 """
 
 import ast
@@ -66,12 +76,15 @@ PRIMARY_RSS_FEEDS = [
     "https://thedfirreport.com/feed/",
 ]
 
-# Authoritative technical reference domains allowed for Section 6 explainers
+# Authoritative technical documentation domains ONLY.
+# NOTE: bare github.com is intentionally EXCLUDED to stop unrelated repo keyword collisions
+# (e.g., lokori/heartbreaker fuzzer appearing on an Objective-See Heartbreaker ransomware post).
 PREFERRED_TAVILY_DOMAINS = (
     "docs.kernel.org",
     "kernel.org",
     "learn.microsoft.com",
     "developer.apple.com",
+    "support.apple.com",
     "docs.aws.amazon.com",
     "cloud.google.com",
     "portswigger.net",
@@ -80,14 +93,19 @@ PREFERRED_TAVILY_DOMAINS = (
     "datatracker.ietf.org",
     "man7.org",
     "arxiv.org",
-    "github.com",
     "developer.mozilla.org",
     "chromium.org",
     "cwe.mitre.org",
     "attack.mitre.org",
+    "nvd.nist.gov",
+    "csrc.nist.gov",
     "nist.gov",
+    "docs.python.org",
     "python.org",
+    "doc.rust-lang.org",
+    "docs.rs",
     "envoyproxy.io",
+    "objective-see.org",
 )
 
 NOISY_TAVILY_DOMAINS = (
@@ -103,6 +121,10 @@ NOISY_TAVILY_DOMAINS = (
     "geeksforgeeks.org",
     "tutorialspoint.com",
     "medium.com",
+    "linkedin.com",
+    "reddit.com",
+    "x.com",
+    "twitter.com",
 )
 
 IGNORED_HEADINGS = {
@@ -119,8 +141,23 @@ IGNORED_HEADINGS = {
     "credits",
     "about the author",
     "related posts",
+    "related research",
     "comments",
+    "support us",
+    "newsletter",
+    "get a demo",
+    "request a demo",
+    "contact us",
+    "subscribe",
 }
+
+IGNORED_HEADING_PATTERNS = (
+    r"^how\s+\w+\s+(helps|protects|secures|prevents|detects)",
+    r"^(get|book|request|schedule)\s+a?\s*demo",
+    r"^(try|explore|learn\s+more|sign\s*up)",
+    r"^related\s+(posts|articles|research|reading)",
+    r"^about\s+(the\s+author|\w+\s+research)",
+)
 
 TAG_RULES: List[Tuple[str, Tuple[str, ...]]] = [
     ("#ai-security", ("llm", "agent", "mcp", "prompt injection", "copilot", "rag", "ollama", "litellm", "model context")),
@@ -135,6 +172,8 @@ TAG_RULES: List[Tuple[str, Tuple[str, ...]]] = [
 MAX_CANDIDATES_TO_VET = 16
 MIN_CRITIC_SCORE = 8
 MAX_ARTICLE_CHARS = 120000
+MAX_CONCEPTS_TO_RESEARCH = 5
+MIN_DEPTH_RATIO = 0.45  # Section 2 prose words / source prose words for articles >= 1000 words
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; ThreatResearchRnDBot/1.0)"}
 
 
@@ -163,7 +202,6 @@ def normalize_domain(url: str) -> str:
 
 
 def _resolve_latest_teardown_path() -> Optional[Path]:
-    """Resolve the true most-recent teardown using README index order first, then mtime."""
     if not TEARDOWNS_DIR.exists():
         return None
     if README_FILE.exists():
@@ -183,7 +221,6 @@ def _resolve_latest_teardown_path() -> Optional[Path]:
 
 
 def get_previous_teardown_context() -> Tuple[bool, str]:
-    """Return (has_previous, formatted_context_with_verbatim_Q&A)."""
     latest = _resolve_latest_teardown_path()
     if not latest:
         return False, "None yet (this is the first teardown in the repo)."
@@ -223,6 +260,12 @@ def slugify(text: str) -> str:
 def estimate_read_time(md: str) -> int:
     words = len(re.findall(r"\w+", md))
     return max(3, round(words / 220))
+
+
+def count_prose_words(md_or_text: str) -> int:
+    no_code = re.sub(r"```[\s\S]*?```", " ", md_or_text)
+    no_urls = re.sub(r"https?://\S+", " ", no_code)
+    return len(re.findall(r"\b[a-zA-Z]{2,}\b", no_urls))
 
 
 def extract_topic_tags(title: str, md: str) -> List[str]:
@@ -273,11 +316,17 @@ def call_gemini_with_retry(
     raise RuntimeError("Exceeded Gemini retry attempts")
 
 
+def _is_ignored_heading(heading: str) -> bool:
+    low = heading.lower().strip()
+    if low in IGNORED_HEADINGS:
+        return True
+    return any(re.search(pat, low) for pat in IGNORED_HEADING_PATTERNS)
+
+
 # ---------------------------------------------------------------------------
-# Fetching & Parsing (Preserving Code Blocks + Section Inventory + <h1>)
+# Fetching & Parsing
 # ---------------------------------------------------------------------------
 def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
-    """Collect up to 2 unseen items per feed, then round-robin interleave so no feed starves later ones."""
     seen_set = set(seen_urls)
     buckets: List[List[Dict[str, str]]] = []
 
@@ -339,7 +388,6 @@ def fetch_rss_candidates(seen_urls: List[str]) -> List[Dict[str, str]]:
 
 
 def fetch_article_bundle(url: str) -> Dict[str, object]:
-    """Fetch article while preserving fenced code blocks, <h1> title, and section headings."""
     resp = requests.get(url, headers=HEADERS, timeout=25)
     resp.raise_for_status()
     soup = BeautifulSoup(resp.text, "html.parser")
@@ -357,7 +405,7 @@ def fetch_article_bundle(url: str) -> Dict[str, object]:
         htxt = re.sub(r"\s+", " ", h.get_text(" ", strip=True)).strip()
         if not htxt or len(htxt) < 3 or len(htxt) > 120:
             continue
-        if htxt.lower() in IGNORED_HEADINGS:
+        if _is_ignored_heading(htxt):
             continue
         if htxt not in headings:
             headings.append(htxt)
@@ -375,12 +423,14 @@ def fetch_article_bundle(url: str) -> Dict[str, object]:
     cleaned = re.sub(r"[ \t]+\n", "\n", raw_text)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     was_truncated = len(cleaned) > MAX_ARTICLE_CHARS
+    prose_words = count_prose_words(cleaned[:MAX_ARTICLE_CHARS])
 
     return {
         "text": cleaned[:MAX_ARTICLE_CHARS],
         "headings": headings,
         "pre_count": pre_count,
         "char_count": len(cleaned),
+        "prose_words": prose_words,
         "was_truncated": was_truncated,
         "page_title": page_title,
     }
@@ -390,39 +440,126 @@ def _is_preferred_domain(domain: str) -> bool:
     return any(domain == p or domain.endswith("." + p) for p in PREFERRED_TAVILY_DOMAINS)
 
 
-def fetch_tavily_explainers(title: str, winner_url: str) -> str:
-    """Fetch ONLY authoritative technical docs; return [] (auto-drop Section 6) if none match."""
-    if not TAVILY_API_KEY:
-        print("[WARN] TAVILY_API_KEY not set; omitting Section 6 explainers.")
-        return "[]"
+# ---------------------------------------------------------------------------
+# Station 2.5: Grounded Concept Research (NotebookLM-Style Supplementation)
+# ---------------------------------------------------------------------------
+def station_2_5_extract_concepts(
+    client: genai.Client, winner: Dict[str, str], article_bundle: Dict[str, object]
+) -> List[Dict[str, str]]:
+    """Identify 3-5 core technical concepts inside the article that deserve official-doc supplementation."""
+    article_text = str(article_bundle["text"])[:45000]
+    prompt = f"""You are a senior threat researcher preparing an annotated, NotebookLM-style deep-dive walkthrough of this article.
+Target reader: 4 YOE threat hunter / detection engineer (macOS, AWS/SaaS background, non-C/C++ coder).
+
+Identify up to {MAX_CONCEPTS_TO_RESEARCH} technical concepts, APIs, protocols, formats, or OS mechanisms ACTUALLY USED in this article that would make the article dramatically easier to grasp if supplemented with authoritative official documentation.
+
+Examples of GREAT concept queries:
+- "AES-256-GCM nonce authentication tag documentation"
+- "Rust include_str macro documentation"
+- "Apple Endpoint Security ES_EVENT_TYPE_NOTIFY_CLOSE documentation"
+- "macOS LaunchAgent RunAtLoad plist documentation"
+
+Examples of BAD queries (DO NOT output these):
+- The malware's name alone (e.g., "Heartbreaker") — causes unrelated GitHub/blog collisions!
+- Generic words like "ransomware" or "encryption"
+
+Article Title: {winner["title"]}
+Article Text (excerpt):
+{article_text}
+
+Respond with ONLY valid JSON:
+{{
+  "concepts": [
+    {{
+      "concept": "Short name of concept from the article",
+      "search_query": "Specific official-documentation query (do NOT include malware nickname alone)",
+      "why_it_matters": "1 sentence on what this helps the reader understand in this article"
+    }}
+  ]
+}}
+"""
     try:
-        tavily = TavilyClient(api_key=TAVILY_API_KEY)
-        query = f"{title} official documentation specification architecture"
-        res = tavily.search(query=query, max_results=10, search_depth="basic")
-        results = res.get("results", [])
-        winner_domain = normalize_domain(winner_url)
-        preferred: List[Dict[str, str]] = []
+        raw = call_gemini_with_retry(client, prompt, temperature=0.1)
+        data = extract_json(raw)
+        concepts = data.get("concepts", [])
+        if not isinstance(concepts, list):
+            return []
+        cleaned: List[Dict[str, str]] = []
+        for c in concepts[:MAX_CONCEPTS_TO_RESEARCH]:
+            if isinstance(c, dict) and c.get("concept") and c.get("search_query"):
+                cleaned.append(
+                    {
+                        "concept": str(c["concept"]).strip(),
+                        "search_query": str(c["search_query"]).strip(),
+                        "why_it_matters": str(c.get("why_it_matters", "")).strip(),
+                    }
+                )
+        return cleaned
+    except Exception as exc:
+        print(f"[WARN] Concept extraction failed: {exc}")
+        return []
+
+
+def fetch_grounded_concept_docs(
+    concepts: List[Dict[str, str]], winner_url: str
+) -> List[Dict[str, str]]:
+    """Run targeted Tavily searches per concept and keep ONLY authoritative, relevant docs."""
+    if not TAVILY_API_KEY or not concepts:
+        if not TAVILY_API_KEY:
+            print("[WARN] TAVILY_API_KEY not set; skipping grounded concept lookups.")
+        return []
+
+    tavily = TavilyClient(api_key=TAVILY_API_KEY)
+    winner_domain = normalize_domain(winner_url)
+    seen_doc_urls = set()
+    verified_docs: List[Dict[str, str]] = []
+
+    for c in concepts:
+        query = c["search_query"]
+        concept_tokens = [
+            w for w in re.findall(r"[a-zA-Z0-9_]{3,}", c["concept"].lower())
+            if w not in {"the", "and", "for", "with", "from", "using", "mac", "how"}
+        ]
+        try:
+            res = tavily.search(query=query, max_results=6, search_depth="basic")
+            results = res.get("results", [])
+        except Exception as exc:
+            print(f"[WARN] Tavily search failed for '{c['concept']}': {exc}")
+            continue
+
+        picked = None
         for r in results:
             url = (r.get("url") or "").strip()
-            if not url:
+            if not url or url.rstrip("/") == winner_url.rstrip("/") or url in seen_doc_urls:
                 continue
             domain = normalize_domain(url)
-            if url.rstrip("/") == winner_url.rstrip("/") or domain == winner_domain:
+            if domain == winner_domain:
                 continue
             if any(noisy in domain for noisy in NOISY_TAVILY_DOMAINS):
                 continue
-            if _is_preferred_domain(domain):
-                preferred.append(
-                    {
-                        "title": (r.get("title") or "").strip(),
-                        "url": url,
-                        "content": (r.get("content", "") or "")[:400],
-                    }
-                )
-        return json.dumps(preferred[:3], indent=2)
-    except Exception as exc:
-        print(f"[WARN] Tavily search failed: {exc}")
-        return "[]"
+            if not _is_preferred_domain(domain):
+                continue
+            blob = ((r.get("title") or "") + " " + (r.get("content") or "")).lower()
+            # Ensure actual topical overlap — blocks random keyword collisions
+            if concept_tokens and not any(tok in blob for tok in concept_tokens):
+                continue
+            picked = {
+                "concept": c["concept"],
+                "why_it_matters": c["why_it_matters"],
+                "title": (r.get("title") or c["concept"]).strip(),
+                "url": url,
+                "excerpt": (r.get("content") or "").strip()[:700],
+            }
+            break
+
+        if picked:
+            seen_doc_urls.add(picked["url"])
+            verified_docs.append(picked)
+            print(f"[Concept Doc] {picked['concept']} -> {picked['url']}")
+        else:
+            print(f"[Concept Doc] No authoritative match for '{c['concept']}' (skipping).")
+
+    return verified_docs
 
 
 # ---------------------------------------------------------------------------
@@ -470,8 +607,10 @@ def run_programmatic_checks(
     draft_md: str,
     article_bundle: Dict[str, object],
     has_previous_teardown: bool,
-) -> Tuple[List[str], List[str]]:
-    """Deterministic quality gate. Any CRITICAL failure caps critic score <= 6 and forces REWRITE."""
+    winner_url: str,
+    verified_docs: List[Dict[str, str]],
+) -> Tuple[List[str], List[str], Dict[str, object]]:
+    """Deterministic anti-summary, anti-hallucination, and runnable-lab audit gates."""
     critical: List[str] = []
     warnings: List[str] = []
 
@@ -480,16 +619,32 @@ def run_programmatic_checks(
     article_compact = re.sub(r"[\s-]+", "", article_lower)
     headings: List[str] = list(article_bundle["headings"])  # type: ignore[arg-type]
     pre_count = int(article_bundle["pre_count"])  # type: ignore[arg-type]
+    src_prose_words = int(article_bundle.get("prose_words", count_prose_words(article_text)))
 
     section_2 = extract_section(draft_md, r"##\s*2\.")
     section_2_lower = section_2.lower()
     section_4 = extract_section(draft_md, r"##\s*4\.")
     section_5 = extract_section(draft_md, r"##\s*5\.")
 
-    body_after_sec1 = draft_md.split("## 1.", 1)[-1].lower()
-    body_compact = re.sub(r"[\s-]+", "", body_after_sec1)
+    sec2_prose_words = count_prose_words(section_2)
+    depth_ratio = (sec2_prose_words / src_prose_words) if src_prose_words > 0 else 1.0
 
-    # 1. Glossary purity (CRITICAL if missing from article) + hyphen-normalized reuse check (warning)
+    # 1. Anti-summary depth gate (never allow stripping a substantial article into a thin summary)
+    if src_prose_words >= 900 and depth_ratio < MIN_DEPTH_RATIO:
+        critical.append(
+            f"COMPRESSED SUMMARY: Section 2 has only {sec2_prose_words} prose words vs. "
+            f"{src_prose_words} in the original article ({depth_ratio:.0%}). Minimum is {MIN_DEPTH_RATIO:.0%} — "
+            f"stop summarizing and walk through every detail thoroughly with supplemented explanations."
+        )
+
+    # 2. Prevent dumping multiple code blocks back-to-back without explanation between them
+    stacked_blocks = re.findall(r"```\s*\n\s*```", section_2)
+    if len(stacked_blocks) >= 2:
+        critical.append(
+            f"STACKED CODE DUMP: Section 2 dumps {len(stacked_blocks)+1} code blocks back-to-back with no plain-English explanation between them. Explain EACH block immediately underneath it."
+        )
+
+    # 3. Glossary purity (must literally appear in the primary article)
     glossary_terms = extract_glossary_terms(draft_md)
     if not glossary_terms:
         warnings.append("Could not parse bulleted **Term:** entries in Foundational Glossary.")
@@ -502,15 +657,8 @@ def run_programmatic_checks(
             critical.append(
                 f"GLOSSARY BLEED: Term '{term}' does not literally appear in the primary article text."
             )
-        if not any(
-            v in body_after_sec1 or re.sub(r"[\s-]+", "", v) in body_compact
-            for v in variants
-        ):
-            warnings.append(
-                f"Glossary term '{term}' appears in the article but wasn't reused in the teardown body."
-            )
 
-    # 2. Section coverage parity
+    # 4. Section coverage parity (marketing/CTA headings already filtered out)
     missing_headings: List[str] = []
     for h in headings:
         words = [
@@ -523,32 +671,63 @@ def run_programmatic_checks(
         hits = sum(1 for w in words if w in section_2_lower)
         if hits / len(words) < 0.5:
             missing_headings.append(h)
-    if headings and len(missing_headings) > max(1, int(len(headings) * 0.25)):
+    if headings and len(missing_headings) > max(0, int(len(headings) * 0.2)):
         critical.append(
-            f"DROPPED SECTIONS: {len(missing_headings)}/{len(headings)} primary article headings appear missing from Section 2: "
+            f"DROPPED SECTIONS: {len(missing_headings)}/{len(headings)} technical headings appear missing from Section 2: "
             + "; ".join(missing_headings[:8])
         )
     elif missing_headings:
         warnings.append("Possible omitted sub-section(s): " + "; ".join(missing_headings[:5]))
 
-    # 3. Verbatim artifact density
+    # 5. Verbatim artifact density
     draft_fences = re.findall(r"```[\s\S]*?```", section_2)
     if pre_count >= 3 and len(draft_fences) < min(3, pre_count):
         critical.append(
             f"STRIPPED ARTIFACTS: Primary article has {pre_count} code/HTTP blocks, but Section 2 only includes {len(draft_fences)} fenced block(s)."
         )
 
-    # 4. Safe Personal-Mac Lab checks (syntax, daemon liveness, safe cleanup, crash guard)
+    # 6. Grounded URL integrity (NotebookLM rule: ZERO hallucinated URLs)
+    allowed_urls = {winner_url.rstrip("/")}
+    for d in verified_docs:
+        allowed_urls.add(d["url"].rstrip("/"))
+    # Allow literal URLs that appear verbatim in the source article text
+    source_urls = set(re.findall(r"https?://[^\s\)\]>\"'`]+", article_text))
+    allowed_urls.update(u.rstrip("/.,;") for u in source_urls)
+
+    draft_links = re.findall(r"\[[^\]]+\]\((https?://[^)\s]+)\)", draft_md)
+    fabricated_urls = []
+    for u in draft_links:
+        norm = u.rstrip("/.,;")
+        if norm not in allowed_urls and not any(norm.startswith(a) for a in allowed_urls if len(a) > 20):
+            fabricated_urls.append(u)
+    if fabricated_urls:
+        critical.append(
+            "HALLUCINATED/UNVERIFIED URL(S): Remove or replace links not in the primary article or fetched Tavily docs: "
+            + ", ".join(fabricated_urls[:5])
+        )
+
+    # 7. Safe Personal-Mac Lab checks
+    if re.search(r"```(?:cat|python3?\s+/tmp|bash\s+cat)", section_4):
+        critical.append(
+            "BROKEN FENCE TAG: Section 4 puts a shell command on the opening ``` line (e.g., ```cat << 'EOF'). Put ```bash on its own line first."
+        )
     if "python" in section_4.lower():
         if re.search(r"send_header\([^)]*\\n", section_4):
             critical.append(
-                "BROKEN LAB: Section 4 calls Python `send_header()` with a raw `\\n`, which raises ValueError in Python 3."
+                "BROKEN LAB: Section 4 calls Python `send_header()` with a raw `\\n`."
+            )
+        has_bg_server = bool(
+            re.search(r"(threading\.Thread|daemon\s*=\s*True|HTTPServer|socket\.socket.*listen)", section_4)
+        )
+        if not has_bg_server and re.search(r"while\s+True\s*:\s*time\.sleep", section_4):
+            critical.append(
+                "POINTLESS INFINITE LOOP: Section 4 is a one-shot script with no server/thread, yet loops forever with `while True: time.sleep`. Let it run, verify, and exit cleanly."
             )
         if re.search(r"daemon\s*=\s*True", section_4) and not re.search(
             r"\b(while\s+True|time\.sleep|input\(|serve_forever\(|\.join\()", section_4
         ):
             critical.append(
-                "DEAD LAB: Section 4 starts a `daemon=True` thread without a blocking main-thread loop, so the script exits immediately."
+                "DEAD LAB: Section 4 starts a `daemon=True` thread without a blocking main-thread loop."
             )
         for block in re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", section_4):
             try:
@@ -557,22 +736,29 @@ def run_programmatic_checks(
                 critical.append(f"BROKEN LAB SYNTAX: Python block failed ast.parse: {exc}")
     if re.search(r'pgrep\s+-f\s+["\']?python3?\s+-c["\']?', section_4):
         critical.append(
-            "UNSAFE CLEANUP: Section 4 uses bare `pgrep -f \"python3 -c\"`, which can kill unrelated Python one-liners. Save to a named temp script (e.g., `/tmp/lab_demo.py`) or use `kill $!`."
+            "UNSAFE CLEANUP: Section 4 uses bare `pgrep -f \"python3 -c\"`."
         )
     if section_4 and not re.search(
-        r"\b(curl|devtools|console|fetch\(|open\s+http|python3?\s+)", section_4, re.IGNORECASE
+        r"\b(curl|devtools|console|fetch\(|open\s+http|python3?\s+|ls\s+)", section_4, re.IGNORECASE
     ):
         critical.append(
             "INCOMPLETE LAB: Section 4 is missing an explicit runnable verification command."
         )
 
-    # 5. Spaced recall honesty check
+    # 8. Spaced recall honesty check
     if has_previous_teardown and "first teardown" in section_5.lower():
         critical.append(
             "BROKEN SPACED RECALL: Previous teardown exists in teardowns/, yet Section 5 says 'First teardown'."
         )
 
-    return critical, warnings
+    stats = {
+        "src_prose_words": src_prose_words,
+        "sec2_prose_words": sec2_prose_words,
+        "depth_ratio": round(depth_ratio, 2),
+        "verified_docs_count": len(verified_docs),
+        "draft_fences": len(draft_fences),
+    }
+    return critical, warnings, stats
 
 
 # ---------------------------------------------------------------------------
@@ -585,11 +771,11 @@ def station_2_vet_candidates(
 Evaluate these candidate articles and pick ONLY ONE article that is genuine primary technical research.
 
 AUTO-REJECT rules:
-- Reject vendor product launches or feature announcements (e.g., "Introducing...", "Announcing...", "Top re:Invent Announcements", pricing/roadmap posts).
-- Reject CVE news recaps, patch advisories, press releases, "threat landscape" summaries, or surface-level write-ups without payloads, API traces, logs, or code.
-- Only approve if the article is likely to contain concrete technical artifacts (commands, payloads, HTTP/TLS headers, API/audit logs, Event IDs, code/script snippets, parser quirks, or a real discovery walkthrough).
+- Reject vendor product launches or feature announcements.
+- Reject CVE news recaps, patch advisories, press releases, or surface-level write-ups without payloads, API traces, logs, or code.
+- Only approve if the article contains concrete technical artifacts (commands, payloads, HTTP/TLS headers, API/audit logs, code snippets, parser quirks, or a real discovery walkthrough).
 
-PRIORITY BOOST (prefer these modern attack surfaces when multiple candidates pass):
+PRIORITY BOOST:
 1. Cloud IAM / control planes, SaaS OAuth/token/identity chains, and supply-chain compromises
 2. LLM / agentic tool-use exploitation (MCP, RAG, prompt injection, LLMJacking, sandbox escapes)
 3. macOS internals, reverse proxies / CDNs / edge infrastructure, and zero-day protocol/kernel/runtime bypasses
@@ -621,6 +807,7 @@ def station_3_write_draft(
     winner: Dict[str, str],
     article_bundle: Dict[str, object],
     prev_teardown_ctx: str,
+    verified_docs: List[Dict[str, str]],
     critic_feedback: Optional[str] = None,
 ) -> str:
     feedback_block = ""
@@ -633,33 +820,45 @@ def station_3_write_draft(
     headings: List[str] = list(article_bundle["headings"])  # type: ignore[arg-type]
     headings_checklist = "\n".join(f"  - {h}" for h in headings) or "  - (No H2/H3 headings detected)"
     article_text = str(article_bundle["text"])
+    docs_json = json.dumps(verified_docs, indent=2)
 
-    prompt = f"""You are writing a deep, wire-level R&D teardown in clean GitHub-flavored Markdown.
-Target reader: A cybersecurity threat researcher (4 YOE, personal macOS laptop, AWS/SaaS background) reading to build sharp first-principles intuition — NOT looking for boilerplate SOC rules or IOC dumps.
+    prompt = f"""You are a senior threat researcher sitting side-by-side with the reader, walking through EVERY detail of the primary technical report below in clear, plain English — **like a NotebookLM-style annotated deep-dive**.
 
-NON-NEGOTIABLE RULES:
-1. **NO STRIPPING / EXHAUSTIVE COVERAGE:** Cover EVERY technical section listed in the Primary Article Headings Checklist below in Section 2—do NOT cherry-pick 3-4 highlights and drop the rest.
-2. **VERBATIM ARTIFACTS:** Keep ALL key HTTP requests, headers, payloads, commands, logs, and code snippets verbatim in fenced code blocks. Synthesize surrounding narrative crisply, never drop the wire-level bytes/requests.
-3. **NO GLOSSARY BLEED:** Define 3-5 terms in the Foundational Glossary formatted as `- **Term:** definition`. Every term MUST literally appear in the article text.
-4. **READING-FIRST PRIMITIVE TRANSFER (Section 3):** Keep Section 3 tight — 3 short bullets showing where this *exact trust-boundary failure* appears on **macOS**, **AWS/IAM**, and **SaaS**. Do NOT dump boilerplate Sigma YAML, unvalidated queries, or raw attacker IOC IP/domain lists. Use macOS-native terms (`dtrace`, `pflog`, `osquery`, Unified Logging — never Linux-only `bpftrace` on macOS).
-5. **DOMAIN-ADAPTIVE MAC LAB (Section 4):** Write a 15-30 line benign Python 3 script tailored to the EXACT mechanism of this report — e.g., binary header/struct parsing for OS/Windows/Linux internals, mock IAM/OAuth/MCP JSON schema validation for Cloud/AI reports, or raw socket bytes ONLY when the report itself is about HTTP/wire parsing — NEVER spawn an HTTP server unless the article itself is about HTTP. If using a background server/thread, always keep the main thread alive (e.g., `time.sleep` or `serve_forever()`), save scripts to a named temp file (e.g., `/tmp/lab_demo.py`), include an explicit verification step, and clean up safely (NEVER use bare `pgrep -f "python3 -c"`).
-6. **MECHANISM-ONLY BLIND RECALL (Section 5):**
-   - Under `60-Second Look Back`, copy the exact Prior Recall Questions AND `<details>` answer blocks supplied below verbatim — NEVER rewrite or guess answers from memory. (Write "First teardown — no prior recall yet." ONLY if none was supplied.)
-   - Under `Today's 2 Questions`, ask TWO **cause-and-effect mechanism** questions (`2 + 2 -> 4`) directly answerable from Section 2. NEVER ask easily-Googled trivia like exact CVE numbers, DLL filenames, or attacker folder strings.
+Target reader: A cybersecurity threat researcher (4 YOE, personal macOS laptop, AWS/SaaS background, non-C/C++ coder) who wants to **fully understand the entire article deeply** — NOT read a cheap, stripped-down summary.
+
+ABSOLUTE RULES:
+1. **NEVER STRIP OR COMPRESS THE ARTICLE:** Cover EVERY technical heading, investigative detour, limitation, example output, and nuance in the Primary Article. Write natural, thorough explanations — if the original article spends 6 paragraphs walking through a mechanism (e.g., comparing two repositories, explaining a cleanup regex, walking through detection limitations), you MUST preserve and clearly unpack EVERY single step of it.
+2. **ONE CODE BLOCK → IMMEDIATE PLAIN-ENGLISH WALKTHROUGH:** NEVER stack multiple code blocks back-to-back with no prose between them. Immediately after each code block or command, explain in plain English what the key lines/flags actually do and *why* the researcher cared. Do NOT add robotic `* **Trust boundary broken:**` filler under every single snippet!
+3. **SUPPLEMENT WITH VERIFIED OFFICIAL DOCS (ZERO HALLUCINATIONS):**
+   - Use ONLY the **Verified Concept Docs JSON** below to explain foundational concepts that the article assumes the reader already knows (inline right where the concept appears, using `[Exact Source Title](Exact URL)`!).
+   - NEVER invent URLs or cite anything outside the Primary Report URL, literal URLs in the article text, or the Verified Concept Docs JSON below.
+4. **STRICT SOURCE HONESTY IN SECTION 1 (Messy Middle):** Report ONLY the actual seed clue, dead ends, and pivot stated in the primary article. Never invent fake struggles.
+5. **SECTION 3 (Primitive Transfer Bridge):** Keep concise — 3 crisp bullets connecting this exact pattern to **macOS**, **AWS / IAM / Cloud**, and **SaaS**. No boilerplate Sigma YAML or raw IOC dumps.
+6. **SECTION 4 (Safe Personal-Mac Lab):**
+   - Always put the fenced language tag alone on its line (e.g., ` ```bash ` followed on the NEXT line by `cat << 'EOF' > /tmp/lab_demo.py`).
+   - Only use a background loop (`while True` / `serve_forever()`) if the lab actually runs a server/thread. For one-shot scripts (like encryption/decryption or parsing), run once, **round-trip verify** the result (e.g., encrypt AND decrypt back), and exit cleanly!
+   - Prefer Python stdlib when possible, or clearly note any pip package needed in the command block.
+7. **SECTION 5 (Blind Recall Check):**
+   - Under `60-Second Look Back`, copy the exact Prior Recall Questions AND `<details>` answer blocks supplied below verbatim (or write `"First teardown — no prior recall yet."` ONLY if none was supplied).
+   - Under `Today's 2 Questions`, write TWO cause-and-effect mechanism questions answerable from Section 2 (NO CVE/DLL/folder trivia), each with `<details><summary>Reveal Answer</summary>...</details>`.
+8. **NO FAKE FLUFF IN SECTION 6:** List ONLY the verified links from **Verified Concept Docs JSON** below (omit Section 6 completely if the JSON is `[]`).
 
 {feedback_block}
 
-Primary Article Headings Checklist (EVERY technical section must appear in Section 2):
+Primary Article Headings Checklist (EVERY technical heading must be thoroughly covered in Section 2):
 {headings_checklist}
 
-Previous Teardown in Repo (for Section 5 spaced recall ONLY — do NOT bleed its terms into this teardown's glossary):
-- {prev_teardown_ctx}
+Verified Concept Docs JSON (NotebookLM-style grounded supplements — cite inline with `[Title](URL)`!):
+{docs_json}
+
+Previous Teardown (for Section 5 spaced recall ONLY):
+{prev_teardown_ctx}
 
 Primary Source Metadata:
 - Title: {winner["title"]}
 - URL: {winner["url"]}
 
-Full Extracted Article Text:
+Full Extracted Primary Article Text:
 {article_text}
 
 Output EXACTLY this Markdown structure:
@@ -667,41 +866,44 @@ Output EXACTLY this Markdown structure:
 # Teardown: <Exact Primary Report Title>
 
 * **Primary Source Anchor:** <Title> — <Author/Team if stated> (<Publish Date if stated>) — [Primary Report]({winner["url"]})
-* **Zero-Assumptions Context:** (3-4 plain-English lines explaining normal behavior before exploitation)
-* **Reusable Mental Model:** (1 crisp, product-agnostic sentence you can reuse anywhere — e.g., "Parser A validates a raw string; Parser B canonicalizes it before acting.")
+* **Zero-Assumptions Context:** (4-6 clear plain-English lines setting up the world before this attack/research)
+* **Reusable Mental Model:** (1 crisp, product-agnostic sentence)
 * **Foundational Glossary (Strictly From This Article):**
-  - **Term 1:** concise definition.
-  - **Term 2:** concise definition.
-  - **Term 3:** concise definition.
+  - **Term 1:** plain-English definition (cite inline from Verified Concept Docs if applicable).
+  - **Term 2:** plain-English definition.
+  - **Term 3:** plain-English definition.
 
 ---
 
 ## 1. How the Researcher Found It (The Messy Middle)
-* **Seed clue:** Exact anomaly/question from the article.
-* **Dead ends & gotchas:** What initially broke or stalled.
-* **Breakthrough pivot:** Exact observation or test that exposed the flaw.
+* **Seed clue:** Exact anomaly or starting point from the article.
+* **Dead ends & gotchas:** What actually broke, went missing, or stalled in the article.
+* **Breakthrough pivot:** Exact observation or pivot that cracked the analysis.
 
-## 2. Line-by-Line Wire-Level Dissection (Strictly From This Report)
-**Attack Chain Flow:** `Input → Validation Check → Mismatch/Bypass → Primitive → Outcome` (tailored to this exact report)
+## 2. Complete Annotated Walkthrough (Nothing Stripped)
+**Attack Chain Flow:** `Step 1 → Step 2 → Step 3 → Outcome` (specific to this report)
 
-Cover EVERY technical heading from the checklist above. Keep artifacts verbatim in fenced blocks. Under each artifact:
-* **Under the hood:** Plain-English breakdown of every key token, flag, header, or API call.
-* **Trust boundary broken:** Exact design assumption exploited.
+Walk through EVERY heading from the checklist above in order, using `### <Heading Name>` subheadings. Preserve key commands, outputs, code blocks, comparisons, and limitations verbatim — and right after EACH block, explain every non-obvious line/concept in plain English, weaving in inline `[Title](URL)` citations from the Verified Concept Docs whenever a concept needs deeper background.
 
-## 3. Primitive Transfer Bridge (Where This Pattern Lives Elsewhere)
-* **macOS:** 1-2 lines on where this exact trust-boundary failure surfaces on macOS (macOS-native concepts/tooling).
-* **AWS / IAM / Cloud:** 1-2 lines on where this same assumption breaks in cloud control planes or identities.
-* **SaaS / Enterprise Apps:** 1-2 lines on where this shows up in modern SaaS/OAuth/integrations.
+## 3. Primitive Transfer Bridge
+* **macOS:** 1-2 concrete lines on where this exact mechanism/mistake appears on macOS.
+* **AWS / IAM / Cloud:** 1-2 concrete lines on where this shows up in cloud control planes/identities.
+* **SaaS / Enterprise Apps:** 1-2 concrete lines on where this shows up in SaaS/OAuth/integrations.
 
 ## 4. Safe Personal-Mac Lab (5-10 Min)
-* **Run locally:** fenced command block (benign localhost/tmp simulation written to a named temp file like `/tmp/lab_demo.py`).
-* **Verify:** explicit command or check proving the mechanism.
-* **What to look for:** exact output proving the concept.
-* **1-line cleanup:** safe command stopping any named process and removing `/tmp/lab_demo.py`.
+* **Run locally:**
+```bash
+# Exact self-contained command writing to /tmp/lab_demo.py and running it
+```
+* **Verify / What to look for:** Exact output proving the mechanism works (round-trip if applicable).
+* **1-line cleanup:**
+```bash
+rm -rf /tmp/lab_demo.py /tmp/<any_lab_dir>
+```
 
 ## 5. Blind Recall Check
-* **60-Second Look Back:** Exact verbatim Q&A block from the previous teardown supplied above (or "First teardown — no prior recall yet." ONLY if none was supplied).
-* **Today's 2 Questions:** Two cause-and-effect mechanism questions strictly answerable from Section 2 above (NO CVE/DLL/folder trivia), each with a collapsible `<details><summary>Reveal Answer</summary>...</details>`.
+* **60-Second Look Back:** Exact verbatim Q&A block from the previous teardown (or "First teardown — no prior recall yet." ONLY if none was supplied).
+* **Today's 2 Questions:** Two mechanism questions with `<details><summary>Reveal Answer</summary>...</details>`.
 """
     return call_gemini_with_retry(client, prompt, temperature=0.2)
 
@@ -711,12 +913,13 @@ def station_4_independent_critic(
     winner: Dict[str, str],
     article_bundle: Dict[str, object],
     draft_md: str,
-    tavily_results_json: str,
+    verified_docs: List[Dict[str, str]],
     prog_critical: List[str],
     prog_warnings: List[str],
+    stats: Dict[str, object],
     prev_teardown_ctx: str = "",
-) -> Tuple[int, str, str]:
-    article_text = str(article_bundle["text"])
+) -> Tuple[int, str]:
+    article_text = str(article_bundle["text"])[:60000]
     headings: List[str] = list(article_bundle["headings"])  # type: ignore[arg-type]
 
     prog_report = "None"
@@ -726,14 +929,11 @@ def station_4_independent_critic(
         ]
         prog_report = "\n".join(lines)
 
-    has_tavily_docs = False
-    try:
-        tavily_items = json.loads(tavily_results_json) if tavily_results_json else []
-        has_tavily_docs = bool(tavily_items)
-    except Exception:
-        tavily_items = []
+    prompt = f"""You are a ruthless, skeptical staff security researcher auditing a teardown draft.
+Your job is to **REJECT cheap summaries**, hallucinated facts, and broken labs — do NOT hand out 9/10 or 10/10 for merely filling in template headings!
 
-    prompt = f"""You are a skeptical staff security researcher reading this teardown draft for the VERY FIRST TIME.
+Quantitative Audit Stats:
+{json.dumps(stats, indent=2)}
 
 Automated Python Pre-Audit Findings (treat EVERY CRITICAL finding as an automatic failure):
 {prog_report}
@@ -741,56 +941,35 @@ Automated Python Pre-Audit Findings (treat EVERY CRITICAL finding as an automati
 Primary Article Headings Checklist:
 {json.dumps(headings, indent=2)}
 
+Verified Concept Docs Used:
+{json.dumps(verified_docs, indent=2)}
+
 Previous Teardown (allowed ONLY inside Section 5 "60-Second Look Back"):
 {prev_teardown_ctx}
 
-Do TWO jobs:
-1. **Strict Quality Audit (Score 1-10):**
-   - **Coverage Parity (CRITICAL):** Did Section 2 include the 1-line Attack Chain Flow AND cover EVERY technical heading with verbatim payloads/requests/headers from the article?
-   - **Glossary Purity (CRITICAL):** Every glossary term must literally exist in the article.
-   - **Reading-First Polish:** Does it have a crisp 1-line Reusable Mental Model, a tight primitive-transfer Section 3 (no bloated YAML/IOC dumps, no Linux-only `bpftrace` on macOS), and mechanism-only Blind Recall questions (no CVE/DLL/folder trivia)?
-   - **Practical Lab Check:** Does the Mac lab genuinely model THIS article's mechanism, stay alive long enough to test, include a verification step, and clean up safely?
-   - **Recall Consistency:** Check ONLY **Today's 2 Questions** against Section 2 of THIS draft. NEVER flag the **60-Second Look Back** as hallucination or cross-article bleed.
+Audit Criteria:
+1. **Did it strip the article? (CRITICAL):** Did it drop real technical steps, investigative detours, comparisons, example outputs, or limitations from the Primary Article? If yes -> score <= 6 and list EXACTLY what got dropped.
+2. **Does it actually teach? (CRITICAL):** After each code block, is there a genuine plain-English explanation (not robotic one-liners or stacked raw snippets)? Did it supplement hard concepts using the Verified Concept Docs with inline `[Title](URL)` citations?
+3. **Zero hallucination:** Is every fact in Section 1 and Section 2 strictly supported by the Primary Article or Verified Concept Docs? (Do NOT flag Section 5 "60-Second Look Back" as cross-article bleed.)
+4. **Lab usability:** Will Section 4 actually run cleanly on macOS without syntax/fence/infinite-loop bugs?
 
-2. **Supplemental Official Docs (Section 6 — optional):**
-   ONLY if the verified Tavily JSON below is non-empty, pick 1-2 authoritative links using `[Title](URL)` Markdown format. If the JSON is empty (`[]`), return an empty string `""` (Section 6 will be dropped cleanly).
-
-Primary Article URL: {winner["url"]}
-Primary Article Text:
+Primary Article Excerpt:
 {article_text}
 
-Tavily Authoritative Docs JSON:
-{tavily_results_json}
-
-Draft Markdown to Critique:
+Draft Markdown to Audit:
 {draft_md}
 
 Respond with ONLY valid JSON:
 {{
-  "score": 1 to 10 integer,
+  "score": 1 to 10 integer (be strict! 9-10 ONLY if genuinely better & clearer to read than the original post),
   "verdict": "PASS" or "REWRITE",
-  "critique": "Specific bullet points of every dropped section, missing payload, broken lab step, trivia recall question, or leaked term.",
-  "supplemental_explainers_md": "Markdown section titled '## 6. Supplemental Official Docs' with 1-2 bullet points using verified [Title](URL) links from the JSON above, or empty string if JSON is empty."
+  "critique": "Concrete bullet points listing every stripped detail, missing explanation, unsupported claim, or lab bug."
 }}
 """
     raw = call_gemini_with_retry(client, prompt, temperature=0.1)
     result = extract_json(raw)
     score = int(result.get("score", 0))
-    critique = result.get("critique", "")
-    explainers = result.get("supplemental_explainers_md", "").strip()
-
-    # Auto-drop Section 6 if no authoritative Tavily docs were found
-    if not has_tavily_docs:
-        explainers = ""
-    elif explainers and not re.search(r"\[[^\]]+\]\(https?://[^)]+\)", explainers):
-        bullets = [
-            f"- [{item.get('title', 'Official Documentation').strip()}]({item.get('url', '').strip()}) — {(item.get('content', '') or '').strip()[:160]}..."
-            for item in tavily_items[:2]
-            if item.get("url")
-        ]
-        explainers = (
-            "## 6. Supplemental Official Docs\n\n" + "\n".join(bullets) if bullets else ""
-        )
+    critique = str(result.get("critique", "")).strip()
 
     if prog_critical:
         score = min(score, 6)
@@ -801,12 +980,26 @@ Respond with ONLY valid JSON:
         )
 
     print(
-        f"[Pass 3 Critic] final_score={score}/10 | prog_critical={len(prog_critical)} | docs={len(tavily_items)} | critique={critique[:250]}"
+        f"[Pass 3 Critic] score={score}/10 | depth={stats['depth_ratio']:.0%} | "
+        f"docs={stats['verified_docs_count']} | prog_critical={len(prog_critical)}"
     )
-    return score, critique, explainers
+    return score, critique
 
 
-def update_readme_index(rel_path: str, title: str, date_str: str, score: int, draft_md: str) -> None:
+def build_section_6_from_verified_docs(verified_docs: List[Dict[str, str]]) -> str:
+    """Build Section 6 deterministically from verified Tavily docs (zero hallucinated links)."""
+    if not verified_docs:
+        return ""
+    lines = ["## 6. Supplemental Official Sources (Grounded References)", ""]
+    for d in verified_docs:
+        why = f" — {d['why_it_matters']}" if d.get("why_it_matters") else ""
+        lines.append(f"- **{d['concept']}:** [{d['title']}]({d['url']}){why}")
+    return "\n".join(lines)
+
+
+def update_readme_index(
+    rel_path: str, title: str, date_str: str, score: int, draft_md: str
+) -> None:
     if not README_FILE.exists():
         return
     content = README_FILE.read_text(encoding="utf-8")
@@ -868,44 +1061,57 @@ def main() -> int:
             winner["title"] = str(article_bundle["headings"][0])
 
     print(
-        f"[Fetch] title={winner['title']} chars={article_bundle['char_count']} "
-        f"truncated={article_bundle['was_truncated']} headings={len(article_bundle['headings'])} "
-        f"pre_blocks={article_bundle['pre_count']}"
+        f"[Fetch] title={winner['title']} prose_words={article_bundle['prose_words']} "
+        f"headings={len(article_bundle['headings'])} pre_blocks={article_bundle['pre_count']}"
     )
 
-    print("[Station 3] Writing reading-first teardown draft...")
-    time.sleep(5)
-    draft_md = station_3_write_draft(client, winner, article_bundle, prev_ctx)
+    print("[Station 2.5] Extracting core concepts & fetching authoritative official docs...")
+    concepts = station_2_5_extract_concepts(client, winner, article_bundle)
+    verified_docs = fetch_grounded_concept_docs(concepts, winner["url"])
+    print(f"[Station 2.5] {len(verified_docs)}/{len(concepts)} concept docs verified.")
 
-    print("[Station 4] Running Python self-audit + authoritative Tavily docs + Critic...")
-    tavily_json = fetch_tavily_explainers(winner["title"], winner["url"])
-    prog_critical, prog_warnings = run_programmatic_checks(draft_md, article_bundle, has_prev)
+    print("[Station 3] Writing full NotebookLM-style annotated teardown...")
     time.sleep(5)
-    score, critique, explainers_md = station_4_independent_critic(
-        client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings, prev_ctx
+    draft_md = station_3_write_draft(client, winner, article_bundle, prev_ctx, verified_docs)
+
+    print("[Station 4] Running Python anti-summary/grounding gates + Critic...")
+    prog_critical, prog_warnings, stats = run_programmatic_checks(
+        draft_md, article_bundle, has_prev, winner["url"], verified_docs
+    )
+    time.sleep(5)
+    score, critique = station_4_independent_critic(
+        client, winner, article_bundle, draft_md, verified_docs, prog_critical, prog_warnings, stats, prev_ctx
     )
 
     if score < MIN_CRITIC_SCORE:
-        print(f"[INFO] Score {score}/10 below threshold ({MIN_CRITIC_SCORE}/10). Running 1 rewrite pass...")
+        print(f"[INFO] Score {score}/10 below threshold ({MIN_CRITIC_SCORE}/10). Running rewrite pass...")
         time.sleep(5)
         draft_md = station_3_write_draft(
-            client, winner, article_bundle, prev_ctx, critic_feedback=critique
+            client, winner, article_bundle, prev_ctx, verified_docs, critic_feedback=critique
         )
-        prog_critical, prog_warnings = run_programmatic_checks(draft_md, article_bundle, has_prev)
+        prog_critical, prog_warnings, stats = run_programmatic_checks(
+            draft_md, article_bundle, has_prev, winner["url"], verified_docs
+        )
         time.sleep(5)
-        score, critique, explainers_md = station_4_independent_critic(
-            client, winner, article_bundle, draft_md, tavily_json, prog_critical, prog_warnings, prev_ctx
+        score, critique = station_4_independent_critic(
+            client, winner, article_bundle, draft_md, verified_docs, prog_critical, prog_warnings, stats, prev_ctx
         )
 
     if score < MIN_CRITIC_SCORE:
-        print(f"[SKIP] Final draft scored {score}/10 after rewrite. Not committing low-quality output.")
-        return 0
+        print(f"[FAIL] Final draft scored {score}/10 after rewrite (depth={stats['depth_ratio']:.0%}).")
+        print(critique)
+        # Exit non-zero so GitHub Actions visibly flags a rejected teardown instead of faking green!
+        return 1
 
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    header_badge = f"> **Automated Critic Score:** `{score}/10` (Python-Gated Single-Source)\n\n"
+    header_badge = (
+        f"> **Audit:** `{score}/10` · **Depth:** `{stats['sec2_prose_words']}`/`{stats['src_prose_words']}` "
+        f"prose words (`{stats['depth_ratio']:.0%}`) · **Verified concept sources:** `{len(verified_docs)}`\n\n"
+    )
     final_md = header_badge + draft_md.rstrip()
-    if explainers_md:
-        final_md += "\n\n---\n\n" + explainers_md
+    section_6 = build_section_6_from_verified_docs(verified_docs)
+    if section_6:
+        final_md += "\n\n---\n\n" + section_6
     final_md += "\n"
 
     TEARDOWNS_DIR.mkdir(parents=True, exist_ok=True)
@@ -917,7 +1123,7 @@ def main() -> int:
     save_seen_urls(seen_urls)
     update_readme_index(f"teardowns/{filename}", winner["title"], date_str, score, final_md)
 
-    print(f"[Station 5] Saved vetted teardown to {out_path} (Critic Score: {score}/10)")
+    print(f"[Station 5] Saved annotated teardown to {out_path} ({score}/10, {len(verified_docs)} grounded docs)")
     return 0
 
 
