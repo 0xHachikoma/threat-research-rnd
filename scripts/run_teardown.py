@@ -394,14 +394,147 @@ def _find_main_container(soup: BeautifulSoup) -> Tag:
     return soup.body or soup
 
 
-def parse_article_to_sections(url: str) -> Dict[str, Any]:
+def _markdown_to_sections(raw_md: str, url: str) -> Dict[str, Any]:
+    """Converts Tavily-extracted Markdown into the exact immutable Stage 0 section schema."""
+    lines = raw_md.splitlines()
+    title = ""
+    sections: List[Dict[str, Any]] = []
+    current: Dict[str, Any] = {"id": "overview", "heading": "Introduction", "blocks": []}
+    source_urls: Set[str] = {url}
+    in_code = False
+    code_lang = "text"
+    code_buf: List[str] = []
+    para_buf: List[str] = []
+    list_buf: List[str] = []
+
+    def _flush_para() -> None:
+        if para_buf:
+            txt = " ".join(x.strip() for x in para_buf if x.strip())
+            if txt:
+                current["blocks"].append({"type": "prose", "text": txt})
+            para_buf.clear()
+
+    def _flush_list() -> None:
+        if list_buf:
+            current["blocks"].append({"type": "list", "items": list(list_buf)})
+            list_buf.clear()
+
+    def _flush_sec() -> None:
+        _flush_para()
+        _flush_list()
+        if current["blocks"] and not _is_ignored_heading(current["heading"]):
+            sections.append(current.copy())
+
+    for u in re.findall(r"https?://[^\s\)\]>\"'`]+", raw_md):
+        source_urls.add(u.rstrip("/.,;"))
+
+    for ln in lines:
+        if in_code:
+            if ln.strip().startswith("```"):
+                code_txt = _strip_line_number_gutter("\n".join(code_buf).strip("\n"))
+                if code_txt.strip():
+                    current["blocks"].append(
+                        {"type": "code", "lang": code_lang or _guess_code_lang(code_txt), "text": code_txt}
+                    )
+                code_buf.clear()
+                in_code = False
+            else:
+                code_buf.append(ln)
+            continue
+
+        fence_m = re.match(r"^```(\w*)\s*$", ln.strip())
+        if fence_m:
+            _flush_para()
+            _flush_list()
+            in_code = True
+            code_lang = fence_m.group(1) or ""
+            continue
+
+        h_m = re.match(r"^(#{1,3})\s+(.*)$", ln.strip())
+        if h_m:
+            level = len(h_m.group(1))
+            heading = h_m.group(2).strip()
+            if level == 1 and not title:
+                title = heading
+                continue
+            _flush_sec()
+            sec_id = slugify(heading, 36)
+            existing = {s["id"] for s in sections}
+            if sec_id in existing:
+                sec_id = f"{sec_id}-{len(sections) + 1}"
+            current = {"id": sec_id, "heading": heading, "blocks": []}
+            continue
+
+        li_m = re.match(r"^[-*]\s+(.*)$", ln.strip())
+        if li_m:
+            _flush_para()
+            list_buf.append(li_m.group(1).strip())
+            continue
+
+        if not ln.strip():
+            _flush_para()
+            _flush_list()
+            continue
+
+        _flush_list()
+        para_buf.append(ln)
+
+    _flush_sec()
+
+    prose_words = 0
+    code_count = 0
+    for s in sections:
+        for b in s["blocks"]:
+            if b["type"] in ("prose", "quote"):
+                prose_words += len(b["text"].split())
+            elif b["type"] == "list":
+                prose_words += sum(len(i.split()) for i in b["items"])
+            elif b["type"] == "code":
+                code_count += 1
+
+    return {
+        "url": url,
+        "title": title or urlparse(url).path.strip("/").split("/")[-1] or "Untitled Report",
+        "author": "",
+        "pub_date": "",
+        "sections": sections,
+        "source_urls": source_urls,
+        "prose_words": prose_words,
+        "code_count": code_count,
+    }
+
+
+def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None) -> Dict[str, Any]:
     """
     Fetches the article HTML and converts it into ordered, immutable sections.
     Original prose, code blocks, and lists are preserved verbatim.
     """
-    resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
-    resp.raise_for_status()
-    html = resp.text
+    html = ""
+    fetch_err: Optional[Exception] = None
+    try:
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
+        if resp.status_code in (401, 403, 406, 429, 503):
+            fetch_err = requests.HTTPError(f"{resp.status_code} blocked direct fetch for {url}")
+        else:
+            resp.raise_for_status()
+            html = resp.text
+            # Detect Cloudflare JS challenge page disguised as 200
+            if "cf-browser-verification" in html.lower() or "just a moment..." in html[:2000].lower():
+                fetch_err = RuntimeError("Cloudflare JS challenge detected")
+                html = ""
+    except Exception as exc:
+        fetch_err = exc
+
+    if not html:
+        if tavily is None:
+            raise fetch_err or RuntimeError(f"Failed fetching {url}")
+        print(f"[Stage 0] Direct fetch blocked ({fetch_err}); falling back to Tavily extract...")
+        ext = tavily.extract(urls=[url])
+        results = ext.get("results", []) if isinstance(ext, dict) else []
+        raw_content = (results[0].get("raw_content") or "") if results else ""
+        if not raw_content.strip():
+            raise RuntimeError(f"Direct fetch AND Tavily extract both failed for {url}: {fetch_err}")
+        return _markdown_to_sections(raw_content, url)
     soup = BeautifulSoup(html, "html.parser")
 
     title = extract_page_title(soup, url)
@@ -1206,7 +1339,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
     tavily = TavilyClient(api_key=tavily_key)
 
     print(f"[Stage 0] Parsing verbatim article: {target_url}")
-    article = parse_article_to_sections(target_url)
+    article = parse_article_to_sections(target_url, tavily=tavily)
     print(
         f"[Stage 0] title={article['title']} | sections={len(article['sections'])} | "
         f"prose_words={article['prose_words']} | code_blocks={article['code_count']}"
