@@ -639,7 +639,7 @@ def run_programmatic_checks(
     if src_prose_words >= 900 and depth_ratio < MIN_DEPTH_RATIO:
         critical.append(
             f"COMPRESSED SUMMARY: Section 2 has only {sec2_prose_words} prose words vs. "
-            f"{src_prose_words} in the original article ({depth_ratio:.0%}). Minimum is {MIN_DEPTH_RATIO:.0%} — "
+            f"{src_prose_words} in the original article ({depth_ratio:.1%}). Minimum is {MIN_DEPTH_RATIO:.1%} — "
             f"stop summarizing and walk through every detail thoroughly with supplemented explanations."
         )
 
@@ -827,13 +827,16 @@ def station_3_write_draft(
     headings_checklist = "\n".join(f"  - {h}" for h in headings) or "  - (No H2/H3 headings detected)"
     article_text = str(article_bundle["text"])
     docs_json = json.dumps(verified_docs, indent=2)
+    src_prose_words = int(article_bundle.get("prose_words", count_prose_words(article_text)))
+    min_sec2_words = int(src_prose_words * MIN_DEPTH_RATIO) + 1
+    target_sec2_words = max(min_sec2_words, int(src_prose_words * 0.65))
 
     prompt = f"""You are a senior threat researcher sitting side-by-side with the reader, walking through EVERY detail of the primary technical report below in clear, plain English — **like a NotebookLM-style annotated deep-dive**.
 
 Target reader: A cybersecurity threat researcher (4 YOE, personal macOS laptop, AWS/SaaS background, non-C/C++ coder) who wants to **fully understand the entire article deeply** — NOT read a cheap, stripped-down summary.
 
 ABSOLUTE RULES:
-1. **NEVER STRIP OR COMPRESS THE ARTICLE:** Cover EVERY technical heading, investigative detour, limitation, example output, and nuance in the Primary Article. Write natural, thorough explanations — if the original article spends 6 paragraphs walking through a mechanism (e.g., comparing two repositories, explaining a cleanup regex, walking through detection limitations), you MUST preserve and clearly unpack EVERY single step of it.
+1. **NEVER STRIP OR COMPRESS THE ARTICLE (NUMERIC TARGET — STRICTLY ENFORCED):** The primary article has {src_prose_words} prose words. **Section 2 alone MUST contain at least {min_sec2_words} prose words (aim for {target_sec2_words}+ prose words excluding code blocks).** Cover EVERY technical heading, investigative detour, limitation, example output, and nuance in the Primary Article. Write natural, thorough explanations — if the original article spends 6 paragraphs walking through a mechanism (e.g., comparing two repositories, explaining a cleanup regex, walking through detection limitations), you MUST preserve and clearly unpack EVERY single step of it.
 2. **ONE CODE BLOCK → IMMEDIATE PLAIN-ENGLISH WALKTHROUGH:** NEVER stack multiple code blocks back-to-back with no prose between them. Immediately after each code block or command, explain in plain English what the key lines/flags actually do and *why* the researcher cared. Do NOT add robotic `* **Trust boundary broken:**` filler under every single snippet!
 3. **SUPPLEMENT WITH VERIFIED OFFICIAL DOCS (ZERO HALLUCINATIONS):**
    - Use ONLY the **Verified Concept Docs JSON** below to explain foundational concepts that the article assumes the reader already knows (inline right where the concept appears, using `[Exact Source Title](Exact URL)`!).
