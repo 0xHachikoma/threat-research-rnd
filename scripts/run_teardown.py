@@ -394,10 +394,80 @@ def _find_main_container(soup: BeautifulSoup) -> Tag:
     return soup.body or soup
 
 
-def _markdown_to_sections(raw_md: str, url: str) -> Dict[str, Any]:
-    """Converts Tavily-extracted Markdown into the exact immutable Stage 0 section schema."""
+def _slice_article_with_llm(raw_md: str, client: Optional[genai.Client]) -> Tuple[str, str]:
+    """
+    Dynamic, site-agnostic article boundary slicer.
+    Number every line of raw extracted Markdown, ask Gemini ONLY for JSON
+    {"title": ..., "start_line": int, "end_line": int}, and slice verbatim in Python.
+    Zero hardcoded navbar/footer regexes; zero text rewriting.
+    """
+    if client is None or not raw_md.strip():
+        return "", raw_md
+
     lines = raw_md.splitlines()
-    title = ""
+    # Cap preview to keep the boundary call fast & cheap while covering full article lines
+    numbered = [f"{i + 1}: {ln[:220]}" for i, ln in enumerate(lines)]
+    numbered_txt = "\n".join(numbered)
+    if len(numbered_txt) > 90000:
+        head = "\n".join(numbered[:600])
+        tail = "\n".join(numbered[-250:])
+        numbered_txt = head + "\n... [middle lines omitted for boundary detection only] ...\n" + tail
+
+    prompt = f"""You are a pure article-boundary detector for web pages converted to Markdown.
+Do NOT summarize, rewrite, or edit any text.
+
+Find the EXACT line numbers of the main technical article body, EXCLUDING:
+- Top website chrome (navbars, menus, login/search/demo/CTA buttons, breadcrumbs)
+- Publication metadata right above the body (dates, author bylines, reading time, share/AI-summary buttons, acknowledgements)
+- Trailing boilerplate (references link dumps, "related posts" / recommended reading cards, newsletter signups, comments, footers)
+
+Return ONLY valid JSON:
+{{"title": "<clean article title>", "start_line": <1-based int>, "end_line": <1-based int inclusive>}}
+
+Numbered page Markdown:
+{numbered_txt}
+"""
+    try:
+        raw_resp = call_gemini(client, prompt, temperature=0.0)
+        parsed = extract_json_object(raw_resp)
+        if not isinstance(parsed, dict):
+            return "", raw_md
+        start_ln = int(parsed.get("start_line") or 1)
+        end_ln = int(parsed.get("end_line") or len(lines))
+        title = str(parsed.get("title") or "").strip()
+        if 1 <= start_ln <= end_ln <= len(lines):
+            sliced = "\n".join(lines[start_ln - 1 : end_ln])
+            if len(sliced.split()) >= 80:
+                print(
+                    f"[Stage 0] Dynamic boundary slice: kept lines {start_ln}-{end_ln} of {len(lines)} "
+                    f"(title={title!r})"
+                )
+                return title, sliced
+    except Exception as exc:
+        print(f"[Stage 0] Dynamic boundary slice skipped ({exc}); using full extracted Markdown.")
+    return "", raw_md
+
+
+def _is_content_image(src: str, alt: str = "") -> bool:
+    s = (src or "").strip().lower()
+    if not s or s.startswith("data:") or s.endswith(".svg"):
+        return False
+    if any(tok in s for tok in ("pixel", "1x1", "spacer", "avatar", "favicon", "gravatar", "badge", "sprite", "doubleclick", "tracking")):
+        return False
+    if re.search(r"\b(logo|icon)\b", (alt or "").lower()):
+        return False
+    return s.startswith("http://") or s.startswith("https://") or s.startswith("/")
+
+
+def _markdown_to_sections(
+    raw_md: str,
+    url: str,
+    client: Optional[genai.Client] = None,
+) -> Dict[str, Any]:
+    """Converts extracted Markdown into the exact immutable Stage 0 section schema using dynamic LLM slicing."""
+    llm_title, body_md = _slice_article_with_llm(raw_md, client)
+    lines = body_md.splitlines()
+    title = llm_title
     sections: List[Dict[str, Any]] = []
     current: Dict[str, Any] = {"id": "overview", "heading": "Introduction", "blocks": []}
     source_urls: Set[str] = {url}
@@ -422,8 +492,14 @@ def _markdown_to_sections(raw_md: str, url: str) -> Dict[str, Any]:
     def _flush_sec() -> None:
         _flush_para()
         _flush_list()
-        if current["blocks"] and not _is_ignored_heading(current["heading"]):
-            sections.append(current.copy())
+        if not current["blocks"] or _is_ignored_heading(current["heading"]):
+            return
+        if current["id"] == "overview":
+            prose_words = sum(len(b.get("text", "").split()) for b in current["blocks"] if b["type"] == "prose")
+            has_code = any(b["type"] == "code" for b in current["blocks"])
+            if prose_words < 25 and not has_code:
+                return
+        sections.append(current.copy())
 
     for u in re.findall(r"https?://[^\s\)\]>\"'`]+", raw_md):
         source_urls.add(u.rstrip("/.,;"))
@@ -453,16 +529,26 @@ def _markdown_to_sections(raw_md: str, url: str) -> Dict[str, Any]:
         h_m = re.match(r"^(#{1,3})\s+(.*)$", ln.strip())
         if h_m:
             level = len(h_m.group(1))
-            heading = h_m.group(2).strip()
+            heading = re.sub(r"^(?:\*{1,2}|_{1,2})(.*?)(?:\*{1,2}|_{1,2})$", r"\1", h_m.group(2).strip()).strip()
             if level == 1 and not title:
                 title = heading
                 continue
+
             _flush_sec()
             sec_id = slugify(heading, 36)
             existing = {s["id"] for s in sections}
             if sec_id in existing:
                 sec_id = f"{sec_id}-{len(sections) + 1}"
             current = {"id": sec_id, "heading": heading, "blocks": []}
+            continue
+
+        img_m = re.match(r'^!\[([^\]]*)\]\(([^\s\)]+)(?:\s+"[^"]*")?\)\s*$', ln.strip())
+        if img_m:
+            _flush_para()
+            _flush_list()
+            alt_txt, img_src = img_m.group(1).strip(), urljoin(url, img_m.group(2).strip())
+            if _is_content_image(img_src, alt_txt):
+                current["blocks"].append({"type": "image", "src": img_src, "alt": alt_txt or "Figure"})
             continue
 
         li_m = re.match(r"^[-*]\s+(.*)$", ln.strip())
@@ -504,7 +590,7 @@ def _markdown_to_sections(raw_md: str, url: str) -> Dict[str, Any]:
     }
 
 
-def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None) -> Dict[str, Any]:
+def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, client: Optional[genai.Client] = None) -> Dict[str, Any]:
     """
     Fetches the article HTML and converts it into ordered, immutable sections.
     Original prose, code blocks, and lists are preserved verbatim.
@@ -534,7 +620,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None) -
         raw_content = (results[0].get("raw_content") or "") if results else ""
         if not raw_content.strip():
             raise RuntimeError(f"Direct fetch AND Tavily extract both failed for {url}: {fetch_err}")
-        return _markdown_to_sections(raw_content, url)
+        return _markdown_to_sections(raw_content, url, client=client)
     soup = BeautifulSoup(html, "html.parser")
 
     title = extract_page_title(soup, url)
@@ -636,7 +722,25 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None) -
             txt = el.get_text(" ", strip=True)
             if txt:
                 current["blocks"].append({"type": "quote", "text": txt})
+        elif el.name in ("figure", "img"):
+            img_el = el if el.name == "img" else el.find("img")
+            if img_el:
+                raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
+                alt_txt = (img_el.get("alt") or "").strip()
+                if not alt_txt and el.name == "figure":
+                    cap = el.find("figcaption")
+                    if cap:
+                        alt_txt = cap.get_text(" ", strip=True)
+                abs_src = urljoin(url, raw_src) if raw_src else ""
+                if _is_content_image(abs_src, alt_txt):
+                    current["blocks"].append({"type": "image", "src": abs_src, "alt": alt_txt or "Figure"})
         elif el.name == "p":
+            for img_el in el.find_all("img"):
+                raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
+                alt_txt = (img_el.get("alt") or "").strip()
+                abs_src = urljoin(url, raw_src) if raw_src else ""
+                if _is_content_image(abs_src, alt_txt):
+                    current["blocks"].append({"type": "image", "src": abs_src, "alt": alt_txt or "Figure"})
             txt = el.get_text(" ", strip=True)
             if txt and len(txt) > 1:
                 current["blocks"].append({"type": "prose", "text": txt})
@@ -658,6 +762,8 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None) -
     # Also grab literal URLs appearing in prose/code text
     for sec in sections:
         for b in sec["blocks"]:
+            if b["type"] == "image":
+                continue
             raw_t = "\n".join(b["items"]) if b["type"] == "list" else b["text"]
             for u in re.findall(r"https?://[^\s\)\]>\"'`]+", raw_t):
                 source_urls.add(u.rstrip("/.,;"))
@@ -687,6 +793,9 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
         elif b["type"] == "code":
             lang = b.get("lang", "text")
             lines.append(f"```{lang}\n{b['text']}\n```")
+        elif b["type"] == "image":
+            alt = (b.get("alt") or "Figure").replace("[", "(").replace("]", ")")
+            lines.append(f"![{alt}]({b['src']})")
     return "\n\n".join(lines)
 
 
@@ -698,7 +807,7 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
 def agent_1_extract_concepts(client: genai.Client, article: Dict[str, Any]) -> List[Dict[str, str]]:
     sample_text = "\n\n".join(
         f"## {s['heading']}\n" + "\n".join(
-            b["text"] if b["type"] != "list" else " ".join(b["items"])
+            b["text"] if b["type"] not in ("list", "image") else (" ".join(b["items"]) if b["type"] == "list" else "")
             for b in s["blocks"]
         )
         for s in article["sections"]
@@ -895,25 +1004,32 @@ def agent_2_annotate_section(
     docs_json = json.dumps(verified_docs, indent=2)
     code_count = sum(1 for b in section["blocks"] if b["type"] == "code")
 
-    prompt = f"""You are a senior threat researcher sitting side-by-side with a teammate (4 YOE threat researcher, AWS/SaaS, macOS, non-C/C++ coder) reading this EXACT section of "{article_title}".
+    prompt = f"""You are a veteran threat researcher & DFIR lead (think John Hammond's sharp, direct technical breakdowns) adding brief **Analyst Notes** under one section of "{article_title}" that will be shared with a security team and junior analysts.
 
-The original text and code blocks below will ALREADY be shown verbatim above your note. Do NOT repeat or rewrite the article text.
+The original section is ALREADY shown verbatim right above your notes.
 
-Write a crisp, high-signal **Plain-English Walkthrough** annotation for ONLY this section:
-- Translate every non-obvious technical step, flag, command, binary/code nuance, and limitation into clear plain English.
-- If there are code blocks or command outputs ({code_count} in this section), walk through the key lines/flags and explain *why the researcher cared* — don't skip them!
-- **Strict Concept-to-URL Binding:** Cite `[Exact Title](Exact URL)` ONLY from the Verified Concept Docs JSON below, and ONLY in a sentence that explicitly discusses that doc's exact `concept` field. NEVER invent URLs.
-- Use the Global Article Outline below so you don't re-define terms already covered in earlier sections.
-- Keep it concrete, readable, and free of filler ("Trust boundary broken:", buzzwords, hype).
-- Target length: proportional to the section (roughly 120–350 words of focused bullets/short paragraphs; shorter if the section is tiny).
+CRITICAL RULE — ZERO PARAPHRASING:
+- **NEVER restate, summarize, or re-explain facts already written clearly in English in the article** (dates, news alerts, attribution stories, who posted what, link lists, high-level prose).
+- If this section has NO concrete technical artifacts, Event IDs, processes, commands, flags, protocols, APIs, or code worth unpacking under the hood — output the exact token `SKIP_NOTES` and nothing else.
 
-Global Article Outline:
+When the section DOES contain technical artifacts ({code_count} code block(s)), ONLY write knowledge that is **NOT** already in the article text:
+- **Under the hood:** Explain what each specific Event ID, process, flag, API, syscall, or log source actually IS and which exact field/behavior exposes the activity (e.g., for Windows PowerShell Event ID 600: it's Provider Lifecycle logging, its `HostApplication` field captures the invoked command line even if Script Block Logging 4104 isn't enabled, unlike 4688).
+- **Tradecraft & Normal vs. Abnormal:** Why operators do it this way, how the legitimate service/process normally operates in real environments, and what a seasoned defender spots immediately that beginners miss.
+- **Never forget / Go deeper:** One crisp rule-of-thumb worth memorizing, or a link from Verified Concept Docs JSON when directly relevant.
+
+VOICE RULES:
+- Start directly with the technical substance — NO preamble ("Here is...", "Here's the breakdown...", "Below is...").
+- NEVER mention the reader's resume, background, or skill level ("for our macOS/SaaS teammate", etc.). Write sharp, authoritative, team-ready notes you could hand straight to junior analysts.
+- Cite `[Exact Title](Exact URL)` ONLY from Verified Concept Docs JSON below, and ONLY when discussing that doc's exact `concept`. NEVER invent URLs.
+- Keep it tight and dense (usually 3–6 sharp bullets, 80–260 words max).
+
+Global Article Outline (do not repeat concepts already explained in earlier sections):
 {global_spine}
 
 Verified Concept Docs JSON:
 {docs_json}
 
-Original Section (already shown verbatim to the reader):
+Original Section (already shown verbatim above your notes):
 {sec_md}
 """
     note = call_gemini(client, prompt, temperature=0.2)
@@ -921,7 +1037,11 @@ Original Section (already shown verbatim to the reader):
     if bad:
         print(f"[Stage 2] Stripped {len(bad)} unverified URL(s) in section '{section['id']}': {bad}")
         note = strip_unverified_links(note, allowed_urls)
-    return _strip_stray_cjk(note).strip()
+    cleaned = _strip_stray_cjk(note).strip()
+    if re.search(r"\bSKIP_(?:NOTES|WALKTHROUGH)\b", cleaned):
+        return ""
+    cleaned = re.sub(r"^(?:here(?:'s| is)|below is)[^:\n]{0,90}:\s*", "", cleaned, flags=re.I).strip()
+    return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -958,7 +1078,7 @@ def agent_3_beginner_reader(
     prompt = f"""You are a curious, sharp reader with this EXACT background:
 - Threat researcher (~4 YOE), AWS/SaaS background, personal macOS laptop, NOT a C/C++/Rust coder.
 
-This is Review Round {round_num}. Read each section + its Plain-English Walkthrough below.
+This is Review Round {round_num}. Read each section + its Analyst Notes below.
 Identify **ONLY genuinely confusing, unexplained, or jargon-heavy gaps** where you would stop and ask *"Wait — what does that actually mean?"* or *"Why did the researcher do that step?"*.
 
 Rules:
@@ -1132,13 +1252,6 @@ Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapp
 ## 3. Safe Personal-Mac Lab (5–10 Min)
 Safe, self-contained **Python stdlib** demo (if a third-party package like `cryptography` is needed, create a temporary venv: `python3 -m venv /tmp/lab_venv && /tmp/lab_venv/bin/pip install -q cryptography && /tmp/lab_venv/bin/python /tmp/lab_demo.py` so it works on macOS PEP 668) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and cleanup `rm -rf /tmp/lab_demo.py /tmp/lab_venv`.
 
-## 4. Blind Recall Check
-* **60-Second Look Back:**
-{prev_recall_block}
-* **Today's 2 Questions:**
-  1. <cause-and-effect mechanism question — NO trivia> <details><summary>Reveal Answer</summary>...</details>
-  2. <cause-and-effect mechanism question — NO trivia> <details><summary>Reveal Answer</summary>...</details>
-
 NEVER invent URLs. Only cite links from Verified Concept Docs JSON below.
 
 Verified Concept Docs JSON:
@@ -1231,7 +1344,7 @@ def assemble_markdown(
         block = [sec_md]
         if note:
             quoted_note = "\n".join(f"> {ln}" if ln.strip() else ">" for ln in note.splitlines())
-            block.append(f"> **Plain-English Walkthrough:**\n>\n{quoted_note}")
+            block.append(f"> **Analyst Notes (Under the Hood):**\n>\n{quoted_note}")
         qas = qa_history.get(sec["id"], [])
         if qas:
             qa_lines = ["> **Reader Clarifications:**", ">"]
@@ -1245,7 +1358,7 @@ def assemble_markdown(
     out.append(companion["closing_md"].strip())
 
     if verified_docs:
-        src_lines = ["---", "## 5. Verified Sources & Further Reading"]
+        src_lines = ["---", "## 4. Verified Sources & Further Reading"]
         for d in verified_docs:
             src_lines.append(f"- **{d['concept']}** — [{d['title']}]({d['url']})")
         out.append("\n".join(src_lines))
@@ -1309,7 +1422,7 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
     if not README_FILE.exists():
         return
     txt = README_FILE.read_text(encoding="utf-8")
-    entry = f"- [{date_str}] [{title}]({rel_path}) — {meta}"
+    entry = f"- [ ] **{date_str}** — [{title}]({rel_path}) · {meta}"
     if rel_path in txt:
         return
     marker = "<!-- TEARDOWN_INDEX -->"
@@ -1339,7 +1452,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
     tavily = TavilyClient(api_key=tavily_key)
 
     print(f"[Stage 0] Parsing verbatim article: {target_url}")
-    article = parse_article_to_sections(target_url, tavily=tavily)
+    article = parse_article_to_sections(target_url, tavily=tavily, client=client)
     print(
         f"[Stage 0] title={article['title']} | sections={len(article['sections'])} | "
         f"prose_words={article['prose_words']} | code_blocks={article['code_count']}"
@@ -1444,11 +1557,12 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None) -> int:
     seen.append(target_url)
     save_seen_urls(seen)
     total_qa = sum(len(v) for v in qa_history.values())
+    read_mins = max(1, round(article["prose_words"] / 225))
     update_readme_index(
         f"teardowns/{filename}",
         article["title"],
         date_str,
-        f"v7 verbatim · {len(verified_docs)} docs · {total_qa} Q&As",
+        f"~{read_mins} min · {len(verified_docs)} docs · {total_qa} Q&As",
     )
     print(f"[DONE] Saved {out_path}")
     return 0
