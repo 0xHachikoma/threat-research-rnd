@@ -476,6 +476,7 @@ def _markdown_to_sections(
     code_buf: List[str] = []
     para_buf: List[str] = []
     list_buf: List[str] = []
+    table_buf: List[str] = []
 
     def _flush_para() -> None:
         if para_buf:
@@ -489,9 +490,15 @@ def _markdown_to_sections(
             current["blocks"].append({"type": "list", "items": list(list_buf)})
             list_buf.clear()
 
+    def _flush_table() -> None:
+        if table_buf:
+            current["blocks"].append({"type": "table", "text": "\n".join(table_buf)})
+            table_buf.clear()
+
     def _flush_sec() -> None:
         _flush_para()
         _flush_list()
+        _flush_table()
         if not current["blocks"] or _is_ignored_heading(current["heading"]):
             return
         if current["id"] == "overview":
@@ -522,6 +529,7 @@ def _markdown_to_sections(
         if fence_m:
             _flush_para()
             _flush_list()
+            _flush_table()
             in_code = True
             code_lang = fence_m.group(1) or ""
             continue
@@ -546,23 +554,33 @@ def _markdown_to_sections(
         if img_m:
             _flush_para()
             _flush_list()
+            _flush_table()
             alt_txt, img_src = img_m.group(1).strip(), urljoin(url, img_m.group(2).strip())
             if _is_content_image(img_src, alt_txt):
                 current["blocks"].append({"type": "image", "src": img_src, "alt": alt_txt or "Figure"})
             continue
 
+        if ln.strip().startswith("|") and ln.strip().count("|") >= 2:
+            _flush_para()
+            _flush_list()
+            table_buf.append(ln.strip())
+            continue
+
         li_m = re.match(r"^[-*]\s+(.*)$", ln.strip())
         if li_m:
             _flush_para()
+            _flush_table()
             list_buf.append(li_m.group(1).strip())
             continue
 
         if not ln.strip():
             _flush_para()
             _flush_list()
+            _flush_table()
             continue
 
         _flush_list()
+        _flush_table()
         para_buf.append(ln)
 
     _flush_sec()
@@ -615,12 +633,34 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         if tavily is None:
             raise fetch_err or RuntimeError(f"Failed fetching {url}")
         print(f"[Stage 0] Direct fetch blocked ({fetch_err}); falling back to Tavily extract...")
-        ext = tavily.extract(urls=[url])
+        try:
+            ext = tavily.extract(urls=[url], include_images=True)
+        except TypeError:
+            ext = tavily.extract(urls=[url])
         results = ext.get("results", []) if isinstance(ext, dict) else []
         raw_content = (results[0].get("raw_content") or "") if results else ""
+        tavily_images = (results[0].get("images") or []) if results else []
         if not raw_content.strip():
             raise RuntimeError(f"Direct fetch AND Tavily extract both failed for {url}: {fetch_err}")
-        return _markdown_to_sections(raw_content, url, client=client)
+        parsed_art = _markdown_to_sections(raw_content, url, client=client)
+        existing_srcs = {
+            b["src"]
+            for s in parsed_art["sections"]
+            for b in s["blocks"]
+            if b["type"] == "image"
+        }
+        extra_imgs = [
+            {"type": "image", "src": u, "alt": f"Figure {idx}"}
+            for idx, u in enumerate(tavily_images, 1)
+            if isinstance(u, str) and u not in existing_srcs and _is_content_image(u, "")
+        ]
+        if extra_imgs and parsed_art["sections"]:
+            parsed_art["sections"].append({
+                "id": "extracted-figures",
+                "heading": "Figures from Original Article",
+                "blocks": extra_imgs,
+            })
+        return parsed_art
     soup = BeautifulSoup(html, "html.parser")
 
     title = extract_page_title(soup, url)
@@ -668,7 +708,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         if current["blocks"]:
             sections.append(current.copy())
 
-    for el in container.find_all(["h1", "h2", "h3", "p", "pre", "ul", "ol", "blockquote"], recursive=True):
+    for el in container.find_all(["h1", "h2", "h3", "p", "pre", "ul", "ol", "blockquote", "figure", "img", "table"], recursive=True):
         # Avoid double-counting nested tags inside pre/blockquote/lists
         if el.find_parent("pre"):
             continue
@@ -722,6 +762,19 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
             txt = el.get_text(" ", strip=True)
             if txt:
                 current["blocks"].append({"type": "quote", "text": txt})
+        elif el.name == "table":
+            rows: List[List[str]] = []
+            for tr in el.find_all("tr"):
+                cells = [c.get_text(" ", strip=True).replace("|", "\\|") for c in tr.find_all(["th", "td"], recursive=False)]
+                if cells and any(cells):
+                    rows.append(cells)
+            if rows:
+                ncols = max(len(r) for r in rows)
+                norm = [r + [""] * (ncols - len(r)) for r in rows]
+                md_rows = ["| " + " | ".join(norm[0]) + " |", "| " + " | ".join(["---"] * ncols) + " |"]
+                for r in norm[1:]:
+                    md_rows.append("| " + " | ".join(r) + " |")
+                current["blocks"].append({"type": "table", "text": "\n".join(md_rows)})
         elif el.name in ("figure", "img"):
             img_el = el if el.name == "img" else el.find("img")
             if img_el:
@@ -793,6 +846,8 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
         elif b["type"] == "code":
             lang = b.get("lang", "text")
             lines.append(f"```{lang}\n{b['text']}\n```")
+        elif b["type"] == "table":
+            lines.append(b["text"])
         elif b["type"] == "image":
             alt = (b.get("alt") or "Figure").replace("[", "(").replace("]", ")")
             lines.append(f"![{alt}]({b['src']})")
@@ -1236,7 +1291,7 @@ Target reader: Threat researcher (~4 YOE, AWS/SaaS, personal macOS laptop, non-C
 Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapping):
 
 <<<INTRO_MD>>>
-> **Before You Read (Plain-English Setup):** 3–5 crisp lines explaining the normal world before this attack/research.
+> **Context:** 2–4 crisp lines explaining the baseline environment before this attack or research.
 
 > **Mental Model:** 1–2 crisp lines capturing the reusable core idea.
 

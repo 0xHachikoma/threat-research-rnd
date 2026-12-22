@@ -1,615 +1,1503 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Threat Research R&amp;D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
   <style>
     :root {
-      --bg: #101011;
-      --surface: #18181a;
-      --input-bg: #151517;
-      --border: #262629;
-      --ink: #f0f0ee;
-      --body: #ccccd1;
-      --muted: #84848a;
-      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: 'Newsreader', Georgia, serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      --body-font: var(--font-sans);
+      --body-size: 15.5px;
+      --accent: #e09f3e;
+      --accent-soft: rgba(224, 159, 62, 0.08);
+      --accent-border: rgba(224, 159, 62, 0.28);
+      --teal: #4ea8a6;
+      --teal-soft: rgba(78, 168, 166, 0.11);
+      --radius: 8px;
     }
 
-    :root[data-theme="light"] {
-      --bg: #fafafa;
-      --surface: #f1f1f3;
-      --input-bg: #ffffff;
-      --border: #e4e4e7;
-      --ink: #111113;
-      --body: #2c2c30;
-      --muted: #6e6e77;
+    html[data-theme="dark"] {
+      --bg: #0f1012;
+      --bg-glass: rgba(15, 16, 18, 0.88);
+      --surface: #16181d;
+      --surface-2: #1d2026;
+      --input-bg: #13151a;
+      --border: #262932;
+      --ink: #eceef2;
+      --text: #cfd3dc;
+      --muted: #7e8594;
+      --code-bg: #0a0b0e;
+    }
+    html[data-theme="light"] {
+      --bg: #fcfcfb;
+      --bg-glass: rgba(252, 252, 251, 0.90);
+      --surface: #f4f4f1;
+      --surface-2: #e9e9e3;
+      --input-bg: #f6f6f2;
+      --border: #e0e0d8;
+      --ink: #17181b;
+      --text: #2e3137;
+      --muted: #6e727c;
+      --code-bg: #f1f1ec;
+      --accent: #b87314;
+      --accent-soft: rgba(184, 115, 20, 0.08);
+      --accent-border: rgba(184, 115, 20, 0.28);
+      --teal: #217371;
+      --teal-soft: rgba(33, 115, 113, 0.09);
+    }
+    html[data-theme="sepia"] {
+      --bg: #f5efe3;
+      --bg-glass: rgba(245, 239, 227, 0.90);
+      --surface: #ede5d5;
+      --surface-2: #e2d8c5;
+      --input-bg: #efe8da;
+      --border: #d6cab4;
+      --ink: #2b2419;
+      --text: #403627;
+      --muted: #7f705a;
+      --code-bg: #eae1cf;
+      --accent: #a6620c;
+      --accent-soft: rgba(166, 98, 12, 0.09);
+      --accent-border: rgba(166, 98, 12, 0.28);
+      --teal: #1d6a68;
+      --teal-soft: rgba(29, 106, 104, 0.10);
+    }
+    html[data-theme="terminal"] {
+      --bg: #070b08;
+      --bg-glass: rgba(7, 11, 8, 0.90);
+      --surface: #0c140e;
+      --surface-2: #122015;
+      --input-bg: #0a100c;
+      --border: #1d3522;
+      --ink: #c6f6c8;
+      --text: #97d99b;
+      --muted: #56885b;
+      --code-bg: #040705;
+      --accent: #4ade80;
+      --accent-soft: rgba(74, 222, 128, 0.08);
+      --accent-border: rgba(74, 222, 128, 0.30);
+      --teal: #86efac;
+      --teal-soft: rgba(134, 239, 172, 0.09);
+      --body-font: var(--font-mono);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
     html, body {
       background: var(--bg);
-      color: var(--ink);
-      font-family: var(--sans);
+      color: var(--text);
+      font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
-      min-height: 100vh;
+      transition: background 0.18s ease, color 0.18s ease;
     }
 
-    #progress {
-      position: fixed;
+    /* Sticky Top HUD (always on top across index & article) */
+    .hud {
+      position: sticky;
       top: 0;
-      left: 0;
-      height: 1.5px;
-      width: 0%;
-      background: var(--ink);
       z-index: 50;
-      pointer-events: none;
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
     }
-
-    a {
-      color: var(--ink);
-      text-decoration: underline;
-      text-decoration-color: var(--border);
-      text-underline-offset: 3px;
-    }
-    a:hover { text-decoration-color: var(--ink); }
-
-    .container {
-      max-width: 860px;
+    .progress-track { height: 2px; width: 100%; background: transparent; }
+    .progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+    .hud-inner {
+      max-width: 960px;
       margin: 0 auto;
-      padding: 0 24px 96px;
-    }
-
-    /* Header */
-    header {
+      padding: 10px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 22px 0;
-      border-bottom: 1px solid var(--border);
+      gap: 10px;
     }
-
+    .hud-left, .hud-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .brand {
-      font-size: 14px;
+      color: var(--ink);
+      font-size: 13.5px;
       font-weight: 600;
-      letter-spacing: -0.015em;
-      color: var(--ink);
-      cursor: pointer;
-    }
-
-    nav {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      font-size: 13px;
-    }
-
-    nav a, .nav-link {
-      color: var(--muted);
-      text-decoration: none;
-      background: none;
-      border: none;
-      font-family: var(--sans);
-      font-size: 13px;
-      cursor: pointer;
-    }
-    nav a:hover, .nav-link:hover { color: var(--ink); }
-
-    .submit-btn {
-      font-family: var(--sans);
-      font-size: 12.5px;
-      color: var(--ink);
-      background: transparent;
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      padding: 5px 12px;
-      cursor: pointer;
-    }
-    .submit-btn:hover { background: var(--surface); }
-
-    /* Collapsible submit bar */
-    .drawer {
-      display: none;
-      padding: 16px 0;
-      border-bottom: 1px solid var(--border);
-    }
-    .drawer.open { display: block; }
-
-    .drawer form {
-      display: grid;
-      grid-template-columns: 1fr 170px auto;
-      gap: 8px;
-    }
-    @media (max-width: 640px) {
-      .drawer form { grid-template-columns: 1fr; }
-    }
-
-    input {
-      background: var(--input-bg);
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      color: var(--ink);
-      font-family: var(--sans);
-      font-size: 13px;
-      padding: 9px 12px;
-      outline: none;
-      width: 100%;
-    }
-    input::placeholder { color: var(--muted); }
-    input:focus { border-color: var(--ink); }
-
-    .btn-queue {
-      background: var(--ink);
-      color: var(--bg);
-      border: none;
-      border-radius: 5px;
-      font-family: var(--sans);
-      font-size: 13px;
-      font-weight: 500;
-      padding: 9px 16px;
+      letter-spacing: -0.01em;
       cursor: pointer;
       white-space: nowrap;
-    }
-    .btn-queue:hover:not(:disabled) { opacity: 0.85; }
-    .btn-queue:disabled { opacity: 0.5; cursor: wait; }
-
-    .status {
-      margin-top: 9px;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-      display: none;
-    }
-    .status.err { color: var(--ink); text-decoration: underline; }
-
-    /* Index View */
-    .hero {
-      padding: 44px 0 30px;
-      max-width: 60ch;
-    }
-    .hero h1 {
-      font-size: 28px;
-      font-weight: 500;
-      letter-spacing: -0.025em;
-      line-height: 1.25;
-      margin-bottom: 10px;
-    }
-    .hero p {
-      font-size: 15px;
-      line-height: 1.6;
-      color: var(--muted);
-    }
-
-    .filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
-      font-size: 12.5px;
-    }
-    .filter {
-      color: var(--muted);
-      cursor: pointer;
-      padding-bottom: 2px;
-      border-bottom: 1px solid transparent;
-    }
-    .filter:hover { color: var(--ink); }
-    .filter.active {
-      color: var(--ink);
-      border-bottom-color: var(--ink);
-    }
-
-    /* 4-column Google Tabular rows */
-    .row {
-      display: grid;
-      grid-template-columns: 104px 1fr 154px 48px;
-      gap: 16px;
-      padding: 18px 0;
-      border-bottom: 1px solid var(--border);
-      align-items: baseline;
-      cursor: pointer;
-      transition: opacity .15s;
-    }
-    .row:hover { opacity: 0.68; }
-    @media (max-width: 660px) {
-      .row { grid-template-columns: 1fr; gap: 4px; }
-    }
-
-    .row-meta {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .row-score { text-align: right; }
-    @media (max-width: 660px) { .row-score { text-align: left; } }
-
-    .row-title {
-      font-size: 15.5px;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-      line-height: 1.4;
-      color: var(--ink);
-    }
-
-    .empty {
-      padding: 36px 0;
-      font-size: 14px;
-      color: var(--muted);
-      line-height: 1.65;
-    }
-
-    /* Article View */
-    .article-top {
-      display: flex;
-      justify-content: space-between;
+      display: inline-flex;
       align-items: center;
-      padding: 28px 0 20px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
+      gap: 8px;
     }
-    .article-top a, .back-link {
+    .brand-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(224, 159, 62, 0.55);
+    }
+    .hud-link {
       color: var(--muted);
       text-decoration: none;
+      font-size: 12.5px;
+      white-space: nowrap;
+      padding: 4px 6px;
+    }
+    .hud-link:hover { color: var(--ink); }
+    .hud-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .hud-btn:hover { border-color: var(--muted); color: var(--ink); }
+    .hud-btn.icon-only { padding: 5px 8px; border-radius: 7px; }
+    .hud-btn kbd {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 0 3px;
+      line-height: 1.3;
+    }
+    .notes-pill {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--ink);
+      font-weight: 500;
+    }
+    .notes-pill .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--accent);
+    }
+    .notes-pill.off { border-color: var(--border); background: var(--surface); color: var(--muted); }
+    .notes-pill.off .dot { background: var(--muted); opacity: 0.45; }
+    .time-left {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .badge-count {
+      background: var(--surface-2);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 0 5px;
+      font-size: 10px;
+    }
+
+    /* Hide article-only HUD controls on index view */
+    body.view-index .article-only { display: none !important; }
+    body.view-article .index-only { display: none !important; }
+
+    /* Main Container */
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 36px 20px 128px;
+    }
+
+    /* Collapsible Submit Drawer */
+    .drawer {
+      display: none;
+      margin: 0 0 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .drawer.open { display: block; }
+    .drawer form { display: flex; gap: 8px; flex-wrap: wrap; }
+    .drawer input {
+      flex: 1 1 200px;
+      min-width: 0;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 8px 11px;
+      border-radius: 7px;
+      outline: none;
+    }
+    .drawer input:focus { border-color: var(--accent); }
+    .drawer button {
+      background: var(--ink);
+      color: var(--bg);
+      border: 0;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 16px;
+      border-radius: 7px;
       cursor: pointer;
     }
-    .article-top a:hover, .back-link:hover { color: var(--ink); }
-
-    article {
-      max-width: 66ch;
-      margin: 0 auto;
+    .drawer .status {
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 6px;
     }
+
+    /* Index View */
+    .idx-hero { margin-bottom: 24px; }
+    .idx-hero h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+    .idx-hero p {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-bottom: 14px;
+    }
+    .rank-strip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .rank-badge {
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .filters {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin: 18px 0 10px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .filter-btn {
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      cursor: pointer;
+      padding-bottom: 2px;
+      border-bottom: 1.5px solid transparent;
+    }
+    .filter-btn:hover { color: var(--ink); }
+    .filter-btn.active { color: var(--ink); border-bottom-color: var(--accent); }
+
+    .row {
+      display: grid;
+      grid-template-columns: 14px 86px 1fr auto;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 2px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: opacity 0.14s ease;
+    }
+    .row:hover { opacity: 0.82; }
+    .read-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      border: 1.5px solid var(--muted);
+    }
+    .read-dot.done { background: var(--accent); border-color: var(--accent); }
+    .row-date { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+    .row-title { font-size: 14.5px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+    .row-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .empty { padding: 48px 0; text-align: center; color: var(--muted); font-size: 14px; }
+
+    /* Article Prose */
+    .dejavu-pill {
+      display: none;
+      margin: 0 0 18px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--teal-soft);
+      border: 1px solid rgba(78, 168, 166, 0.28);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .dejavu-pill.show { display: block; }
+    .dejavu-pill a { color: var(--teal); text-decoration: none; border-bottom: 1px solid rgba(78,168,166,0.4); cursor: pointer; }
 
     .prose {
-      font-size: 15.5px;
-      line-height: 1.72;
-      color: var(--body);
+      font-family: var(--body-font);
+      font-size: var(--body-size);
+      line-height: 1.68;
+      color: var(--text);
     }
     .prose h1 {
-      font-size: 28px;
-      font-weight: 600;
+      font-family: var(--font-sans);
+      font-size: clamp(24px, 4vw, 31px);
+      font-weight: 700;
       letter-spacing: -0.025em;
-      line-height: 1.24;
+      line-height: 1.2;
       color: var(--ink);
-      margin-bottom: 18px;
+      margin-bottom: 14px;
     }
     .prose h2 {
-      font-size: 19px;
+      font-family: var(--font-sans);
+      font-size: 20px;
       font-weight: 600;
       letter-spacing: -0.015em;
       color: var(--ink);
-      margin: 40px 0 12px;
-      padding-top: 22px;
-      border-top: 1px solid var(--border);
+      margin: 34px 0 12px;
+      scroll-margin-top: 72px;
     }
     .prose h3 {
-      font-size: 15.5px;
+      font-family: var(--font-sans);
+      font-size: 16.5px;
       font-weight: 600;
       color: var(--ink);
-      margin: 24px 0 8px;
+      margin: 26px 0 10px;
+      scroll-margin-top: 72px;
     }
-    .prose p { margin-bottom: 16px; }
-    .prose ul, .prose ol { padding-left: 20px; margin-bottom: 18px; }
-    .prose li { margin-bottom: 6px; }
+    .prose p { margin-bottom: 16px; overflow-wrap: anywhere; }
+    .prose ul, .prose ol { padding-left: 20px; margin-bottom: 16px; }
+    .prose li { margin-bottom: 6px; overflow-wrap: anywhere; }
+    .prose a { color: var(--teal); text-decoration: none; border-bottom: 1px solid rgba(78,168,166,0.35); overflow-wrap: anywhere; }
+    .prose a:hover { border-bottom-color: var(--teal); }
     .prose strong { color: var(--ink); font-weight: 600; }
+    .prose hr { border: none; border-top: 1px solid var(--border); margin: 30px 0; }
     .prose blockquote {
       border-left: 2px solid var(--border);
-      padding-left: 16px;
-      margin: 20px 0;
+      padding: 4px 0 4px 14px;
+      margin: 16px 0;
       color: var(--muted);
-      font-size: 14.5px;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+    .prose blockquote.analyst-note {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 13px 16px;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13.8px;
     }
     .prose code {
-      font-family: var(--mono);
-      font-size: 13px;
-      background: var(--surface);
-      padding: 2px 5px;
-      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.85em;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 4px;
       color: var(--ink);
     }
+    .code-wrap { position: relative; margin: 18px 0; }
     .prose pre {
-      background: var(--surface);
+      background: var(--code-bg);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 15px 16px;
+      border-radius: 8px;
+      padding: 14px 16px;
       overflow-x: auto;
-      margin: 18px 0 22px;
-      line-height: 1.55;
+      -webkit-overflow-scrolling: touch;
+      margin: 0;
     }
-    .prose pre code { background: transparent; padding: 0; font-size: 12.5px; }
-    .prose hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
-    .prose details {
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 0;
-      margin: 10px 0;
-      font-size: 14px;
+    .prose pre code { background: transparent; border: 0; padding: 0; font-size: 12.5px; line-height: 1.6; white-space: pre; }
+    .copy-btn {
+      position: absolute;
+      top: 8px; right: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      opacity: 0;
+      transition: all 0.14s ease;
     }
-    .prose details + details { border-top: none; margin-top: -10px; }
-    .prose summary { cursor: pointer; color: var(--ink); font-weight: 500; }
-    .prose details[open] summary { margin-bottom: 10px; }
-    .prose table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 20px 0;
-      font-size: 13.5px;
-    }
-    .prose th, .prose td {
-      text-align: left;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--border);
-    }
-    .prose th { color: var(--ink); font-weight: 600; }
+    .code-wrap:hover .copy-btn, .copy-btn:focus { opacity: 1; }
+    .copy-btn:hover { color: var(--ink); border-color: var(--muted); }
 
-    /* Mobile & narrow-viewport polish */
-    .brand { white-space: nowrap; }
-    .prose p, .prose li, .prose a, .prose blockquote {
-      overflow-wrap: anywhere;
-      word-break: break-word;
+    .prose img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 20px 0;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: zoom-in;
     }
     .prose table {
       display: block;
+      width: 100%;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
+      border-collapse: collapse;
+      margin: 18px 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13.5px;
     }
-    .prose pre code {
-      word-break: normal;
-      overflow-wrap: normal;
+    .prose th, .prose td {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
     }
-    @media (max-width: 600px) {
-      .container { padding: 0 16px 128px; }
-      header {
-        gap: 10px;
-        padding: 16px 0;
-      }
-      .brand { font-size: 13px; }
-      nav { gap: 11px; font-size: 12px; }
-      nav a[href*="/actions"] { display: none; }
-      .submit-btn { padding: 5px 9px; font-size: 12px; }
-      .prose h1 { font-size: 24px; line-height: 1.25; }
-      .prose h2 { font-size: 19px; margin-top: 32px; }
-      .prose h3 { font-size: 16px; }
-      .prose blockquote { padding: 2px 0 2px 12px; margin: 16px 0; font-size: 14px; }
-      .prose pre { padding: 12px; font-size: 12px; margin: 14px -2px; }
-      .prose code { font-size: 12px; }
+    .prose th {
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .prose tr:last-child td { border-bottom: 0; }
+    .prose details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 10px 0;
+      background: var(--surface);
+    }
+    .prose summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+    .hide-notes .suppl-block { display: none !important; }
+
+    /* Desktop Right-Edge Section Dot Rail */
+    .dot-rail {
+      position: fixed;
+      right: 20px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 30;
+    }
+    .rail-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      border: 1.5px solid var(--muted);
+      background: transparent;
+      cursor: pointer;
+      position: relative;
+      padding: 0;
+      transition: all 0.16s ease;
+    }
+    .rail-dot:hover, .rail-dot.active { border-color: var(--accent); background: var(--accent); transform: scale(1.25); }
+    .rail-dot span {
+      position: absolute;
+      right: 16px; top: 50%;
+      transform: translateY(-50%) translateX(4px);
+      background: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.14s ease;
+    }
+    .rail-dot:hover span { opacity: 1; transform: translateY(-50%) translateX(0); }
+
+    /* Mobile Floating Jump Pill */
+    .mobile-jump {
+      display: none;
+      position: fixed;
+      right: 16px;
+      bottom: 22px;
+      z-index: 40;
+      background: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+    }
+
+    /* Slide-out Drawer (Artifacts / Pins) */
+    .side-drawer {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      width: min(400px, 94vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      z-index: 80;
+      transform: translateX(102%);
+      transition: transform 0.22s ease;
+      display: flex;
+      flex-direction: column;
+      box-shadow: -18px 0 48px rgba(0,0,0,0.45);
+    }
+    .side-drawer.open { transform: translateX(0); }
+    .sd-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .sd-head h3 { font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink); }
+    .sd-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+    .sd-group { margin-bottom: 18px; }
+    .sd-group-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .artifact-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      padding: 4px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    .artifact-chip:hover { border-color: var(--accent); }
+    .pin-card {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-left: 2px solid var(--accent);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .pin-meta {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .pin-del { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-family: var(--font-mono); font-size: 10px; }
+    .pin-del:hover { color: var(--ink); }
+    .sd-foot {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Floating Selection Bar (Pin + Live Base64/UTF-16LE/Hex Decoder) */
+    .sel-bar {
+      position: fixed;
+      z-index: 85;
+      display: none;
+      background: var(--surface-2);
+      border: 1px solid var(--accent-border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+      align-items: center;
+      gap: 8px;
+      max-width: min(360px, 92vw);
+    }
+    .sel-bar.show { display: flex; flex-wrap: wrap; }
+    .sel-decoded {
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--teal);
+      background: var(--code-bg);
+      padding: 4px 7px;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    /* Modals & Lightbox */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0,0,0,0.80);
+      backdrop-filter: blur(6px);
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .overlay.open { display: flex; }
+    .modal-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      max-width: 520px;
+      width: 100%;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    .modal-card.wide { max-width: 960px; background: var(--code-bg); }
+    .modal-card.wide img { max-width: 100%; max-height: 76vh; margin: 0 auto; display: block; border-radius: 6px; }
+    .modal-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .shortcut-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .shortcut-row:last-child { border-bottom: 0; }
+    .jump-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--ink);
+      padding: 11px 2px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .jump-item:last-child { border-bottom: 0; }
+    .rule-pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      overflow-x: auto;
+      white-space: pre;
+      color: var(--ink);
+      margin: 10px 0;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%) translateY(14px);
+      background: var(--ink);
+      color: var(--bg);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.18s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 900px) {
+      .dot-rail { display: none; }
+      .mobile-jump { display: inline-flex; align-items: center; gap: 6px; }
+      .hide-mobile, .hud-btn kbd, .time-left { display: none !important; }
+      .copy-btn { opacity: 1; }
+      .container { padding: 24px 16px 128px; }
+      .row { grid-template-columns: 12px 1fr; gap: 4px 10px; }
+      .row-date, .row-meta { grid-column: 2; }
     }
   </style>
 </head>
-<body>
-  <div id="progress"></div>
-  <div class="container">
-    <header>
-      <span class="brand" id="homeLink">Threat Research R&amp;D</span>
-      <nav>
-        <a href="https://github.com/0xHachikoma/threat-research-rnd/actions" target="_blank" rel="noopener">Runs</a>
-        <a href="https://github.com/0xHachikoma/threat-research-rnd" target="_blank" rel="noopener">GitHub</a>
-        <button class="nav-link" id="themeToggle" type="button">Light</button>
-        <button class="submit-btn" id="toggleSubmit" type="button">Submit</button>
-      </nav>
-    </header>
+<body class="view-index">
 
-    <div class="drawer" id="drawer">
-      <form id="submitForm">
-        <input id="urlInput" type="url" placeholder="https://example.com/research-post" required />
-        <input id="passInput" type="password" placeholder="Passcode" autocomplete="current-password" required />
-        <button class="btn-queue" id="submitBtn" type="submit">Queue</button>
-      </form>
-      <div id="status" class="status"></div>
+<header class="hud">
+  <div class="hud-inner">
+    <div class="hud-left">
+      <div class="brand" id="brandBtn"><span class="brand-dot"></span><span>Threat Research R&amp;D</span></div>
+      <span class="time-left article-only" id="timeLeft"></span>
     </div>
+    <div class="hud-right">
+      <!-- Index-only controls -->
+      <a class="hud-link index-only hide-mobile" href="https://github.com/0xHachikoma/threat-research-rnd/actions" target="_blank" rel="noopener">Runs</a>
+      <a class="hud-link index-only hide-mobile" href="https://github.com/0xHachikoma/threat-research-rnd" target="_blank" rel="noopener">GitHub</a>
+      <button class="hud-btn index-only" id="submitToggleBtn" type="button">Submit</button>
 
-    <main id="app">
-      <div class="empty">Loading index…</div>
-    </main>
+      <!-- Article-only sticky controls -->
+      <button class="hud-btn notes-pill article-only" id="notesToggle" type="button" title="Toggle Analyst Notes (N)">
+        <span class="dot"></span>
+        <span>Notes: ON</span>
+        <kbd>N</kbd>
+      </button>
+      <button class="hud-btn article-only" id="artifactsBtn" type="button" title="Extracted IOCs & Artifacts (E)">
+        <span>Artifacts</span><span class="badge-count" id="artifactCount">0</span>
+      </button>
+      <button class="hud-btn article-only" id="pinsBtn" type="button" title="Pinned highlights (P)">
+        <span>Pins</span><span class="badge-count" id="pinCount">0</span>
+      </button>
+
+      <!-- Always-available compact controls -->
+      <button class="hud-btn icon-only hide-mobile" id="fontBtn" type="button" title="Toggle Sans / Serif (F)">Aa</button>
+      <button class="hud-btn icon-only hide-mobile" id="sizeBtn" type="button" title="Cycle text size (S)">A±</button>
+      <button class="hud-btn icon-only" id="themeBtn" type="button" title="Cycle Dark / Light / Sepia / Terminal (T)">◐</button>
+      <button class="hud-btn icon-only hide-mobile" id="helpBtn" type="button" title="Keyboard shortcuts (?)">?</button>
+    </div>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+</header>
+
+<main class="container">
+  <div class="drawer" id="drawer">
+    <form id="submitForm">
+      <input id="urlInput" type="url" placeholder="https://example.com/research-post" required />
+      <input id="passInput" type="password" placeholder="Passcode" autocomplete="current-password" required />
+      <button type="submit">Run</button>
+      <div class="status" id="submitStatus"></div>
+    </form>
   </div>
 
-  <script>
-    const REPO = "0xHachikoma/threat-research-rnd";
-    const BRANCH = "main";
-    const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
-    const PASS_KEY = "rnd_submit_passcode";
-    const THEME_KEY = "rnd_theme";
+  <div id="app"></div>
+</main>
 
-    const themeBtn = document.getElementById("themeToggle");
-    function applyTheme(t) {
-      document.documentElement.setAttribute("data-theme", t);
-      themeBtn.textContent = t === "light" ? "Dark" : "Light";
-      localStorage.setItem(THEME_KEY, t);
+<!-- Desktop Dot Rail & Mobile Jump -->
+<nav class="dot-rail article-only" id="dotRail" aria-label="Sections"></nav>
+<button class="mobile-jump article-only" id="mobileJumpBtn" type="button">§ Jump</button>
+
+<!-- Artifacts Slide-Out Drawer -->
+<aside class="side-drawer" id="artifactsDrawer">
+  <div class="sd-head">
+    <h3>Extracted Artifacts</h3>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button class="hud-btn" id="defangToggle" type="button">Defang: OFF</button>
+      <button class="hud-btn icon-only" id="closeArtifacts" type="button">✕</button>
+    </div>
+  </div>
+  <div class="sd-body" id="artifactsBody"></div>
+  <div class="sd-foot">
+    <button class="hud-btn" id="copyAllArtifacts" type="button">Copy All</button>
+    <span style="font-family:var(--font-mono); font-size:10px; color:var(--muted); align-self:center;">Tap any chip to copy or build rule</span>
+  </div>
+</aside>
+
+<!-- Pins / Evidence Board Slide-Out Drawer -->
+<aside class="side-drawer" id="pinsDrawer">
+  <div class="sd-head">
+    <h3>Pinned Highlights</h3>
+    <button class="hud-btn icon-only" id="closePins" type="button">✕</button>
+  </div>
+  <div class="sd-body" id="pinsBody"></div>
+  <div class="sd-foot">
+    <button class="hud-btn notes-pill" id="exportBriefBtn" type="button">Export Junior Brief (MD)</button>
+    <button class="hud-btn" id="clearPinsBtn" type="button">Clear Article</button>
+  </div>
+</aside>
+
+<!-- Floating Selection Bar (Pin + Live Decoder) -->
+<div class="sel-bar" id="selBar">
+  <button class="hud-btn notes-pill" id="pinSelectionBtn" type="button">Pin Highlight</button>
+  <button class="hud-btn" id="defangSelectionBtn" type="button">Copy Defanged</button>
+  <div class="sel-decoded" id="selDecoded" style="display:none;"></div>
+</div>
+
+<!-- Lightbox -->
+<div class="overlay" id="lightbox">
+  <div class="modal-card wide">
+    <div class="modal-title"><span id="lightboxCaption">Figure</span><span style="cursor:pointer" id="closeLightbox">ESC ✕</span></div>
+    <img id="lightboxImg" alt="" referrerpolicy="no-referrer" />
+  </div>
+</div>
+
+<!-- Hunt Rule Starter Modal -->
+<div class="overlay" id="ruleModal">
+  <div class="modal-card">
+    <div class="modal-title"><span>Hunt Rule Starter</span><span style="cursor:pointer" id="closeRule">ESC ✕</span></div>
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <button class="hud-btn notes-pill" data-fmt="sigma" type="button">Sigma</button>
+      <button class="hud-btn" data-fmt="kql" type="button">KQL</button>
+      <button class="hud-btn" data-fmt="spl" type="button">SPL</button>
+    </div>
+    <pre class="rule-pre" id="ruleCode"></pre>
+    <div style="display:flex; gap:8px; justify-content:flex-end;">
+      <button class="hud-btn" id="copyArtifactRaw" type="button">Copy Value</button>
+      <button class="hud-btn notes-pill" id="copyRuleBtn" type="button">Copy Rule</button>
+    </div>
+  </div>
+</div>
+
+<!-- Keyboard Shortcuts Modal -->
+<div class="overlay" id="helpModal">
+  <div class="modal-card">
+    <div class="modal-title"><span>Keyboard Shortcuts</span><span style="cursor:pointer" id="closeHelp">ESC ✕</span></div>
+    <div class="shortcut-row"><span>Toggle Analyst Notes</span><kbd>N</kbd></div>
+    <div class="shortcut-row"><span>Open Artifacts Drawer</span><kbd>E</kbd></div>
+    <div class="shortcut-row"><span>Open Pinned Highlights</span><kbd>P</kbd></div>
+    <div class="shortcut-row"><span>Cycle Dark / Light / Sepia / Terminal</span><kbd>T</kbd></div>
+    <div class="shortcut-row"><span>Toggle Sans / Serif Font</span><kbd>F</kbd></div>
+    <div class="shortcut-row"><span>Cycle Text Size</span><kbd>S</kbd></div>
+    <div class="shortcut-row"><span>Next / Previous Section</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div>
+    <div class="shortcut-row"><span>Back to Index / Close Popups</span><kbd>Esc</kbd></div>
+  </div>
+</div>
+
+<!-- Mobile Jump Sheet -->
+<div class="overlay" id="jumpSheet">
+  <div class="modal-card">
+    <div class="modal-title"><span>Jump to Section</span><span style="cursor:pointer" id="closeJump">✕</span></div>
+    <div id="jumpList"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const REPO = "0xHachikoma/threat-research-rnd";
+  const BRANCH = "main";
+  const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
+
+  const THEMES = ["dark", "light", "sepia", "terminal"];
+  const SIZES = ["15px", "15.5px", "17px", "18.5px"];
+  const RANKS = [
+    [0, "Triage Analyst"],
+    [2, "Log Whisperer"],
+    [5, "Hunt Lead"],
+    [10, "Packet Surgeon"],
+    [20, "Threat Archaeologist"],
+  ];
+
+  let items = [];
+  let activeTag = "all";
+  let currentPath = "";
+  let currentTitle = "";
+  let currentSourceUrl = "";
+  let currentArtifacts = {};
+  let sectionNodes = [];
+  let defangOn = false;
+  let activeRuleArtifact = { type: "", value: "" };
+  let activeRuleFmt = "sigma";
+
+  const lsGet = (k, fallback) => {
+    try { const v = localStorage.getItem(k); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
+  };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  const toast = (msg) => {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._id);
+    t._id = setTimeout(() => t.classList.remove("show"), 1450);
+  };
+
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const defang = (s) => String(s).replace(/^https/i, "hxxps").replace(/^http/i, "hxxp").replace(/\./g, "[.]").replace(/:\/\//g, "[:]//");
+  const getReadSet = () => new Set(lsGet("rnd_read_paths", []));
+  const markRead = (path) => {
+    const r = getReadSet();
+    if (!r.has(path)) {
+      r.add(path);
+      lsSet("rnd_read_paths", [...r]);
+      toast("Marked as read ✓");
     }
-    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
-    themeBtn.addEventListener("click", () => {
-      applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
-    });
+  };
+  const getRank = (count) => {
+    let rank = RANKS[0][1];
+    for (const [min, label] of RANKS) if (count >= min) rank = label;
+    return rank;
+  };
 
-    const passEl = document.getElementById("passInput");
-    const savedPass = localStorage.getItem(PASS_KEY);
-    if (savedPass) passEl.value = savedPass;
+  // Restore saved preferences
+  let themeIdx = Math.max(0, THEMES.indexOf(lsGet("rnd_theme", "dark")));
+  let sizeIdx = Math.min(SIZES.length - 1, Math.max(0, lsGet("rnd_size_idx", 1)));
+  let isSerif = Boolean(lsGet("rnd_serif", false));
+  const applyPrefs = () => {
+    document.documentElement.setAttribute("data-theme", THEMES[themeIdx]);
+    document.documentElement.style.setProperty("--body-size", SIZES[sizeIdx]);
+    document.documentElement.style.setProperty("--body-font", isSerif ? "var(--font-serif)" : "var(--font-sans)");
+    const showNotes = lsGet("rnd_show_notes", true);
+    const btn = document.getElementById("notesToggle");
+    btn.classList.toggle("off", !showNotes);
+    btn.querySelector("span:nth-child(2)").textContent = showNotes ? "Notes: ON" : "Notes: OFF";
+  };
+  applyPrefs();
 
-    const drawer = document.getElementById("drawer");
-    document.getElementById("toggleSubmit").addEventListener("click", () => {
-      if (drawer.classList.toggle("open")) document.getElementById("urlInput").focus();
-    });
+  const toggleNotes = () => {
+    const art = document.getElementById("articleBody");
+    const next = !lsGet("rnd_show_notes", true);
+    lsSet("rnd_show_notes", next);
+    if (art) art.classList.toggle("hide-notes", !next);
+    applyPrefs();
+    updateProgress();
+    toast(next ? "Analyst Notes ON" : "Original blog only");
+  };
+  const cycleTheme = () => {
+    themeIdx = (themeIdx + 1) % THEMES.length;
+    lsSet("rnd_theme", THEMES[themeIdx]);
+    applyPrefs();
+    toast(`Theme: ${THEMES[themeIdx]}`);
+  };
+  const toggleFont = () => {
+    isSerif = !isSerif;
+    lsSet("rnd_serif", isSerif);
+    applyPrefs();
+    toast(isSerif ? "Font: Newsreader Serif" : "Font: Inter Sans");
+  };
+  const cycleSize = () => {
+    sizeIdx = (sizeIdx + 1) % SIZES.length;
+    lsSet("rnd_size_idx", sizeIdx);
+    applyPrefs();
+    toast(`Text size: ${SIZES[sizeIdx]}`);
+  };
 
-    let items = [];
-    let activeTag = "all";
-    let view = "index";
-
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-    }
-
-    function parseReadmeIndex(md) {
-      const marker = "<!-- TEARDOWN_INDEX -->";
-      const idx = md.indexOf(marker);
-      const section = idx !== -1 ? md.slice(idx + marker.length) : md;
-      const entries = [];
-      for (const line of section.split("\n")) {
-        const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–-]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
-        if (!m) continue;
-        const [, dateV6, dateV7, title, path, rest] = m;
-        const date = dateV6 || dateV7;
-        const minsMatch = rest.match(/~(\d+\s*min)/i);
-        const scoreMatch = rest.match(/(\d+\/10)/);
-        const tags = [...rest.matchAll(/`(#[a-z0-9-]+)`/gi)].map(t => t[1].toLowerCase().replace(/^#/, ""));
-        entries.push({
-          date: date.trim(),
-          title: title.trim(),
-          path: path.trim(),
-          mins: minsMatch ? minsMatch[1] : "",
-          score: scoreMatch ? scoreMatch[1] : "",
-          tags,
-        });
-      }
-      return entries;
-    }
-
-    function renderIndex() {
-      view = "index";
-      document.getElementById("progress").style.width = "0%";
-      const tagSet = new Set();
-      items.forEach(i => i.tags.forEach(t => tagSet.add(t)));
-      const tags = ["all", ...Array.from(tagSet).sort()];
-      const filtered = activeTag === "all" ? items : items.filter(i => i.tags.includes(activeTag));
-
-      const app = document.getElementById("app");
-      app.innerHTML = `
-        <section class="hero">
-          <h1>Research Teardowns</h1>
-          <p>Single-source wire-level dissections of cloud, kernel, web, and AI infrastructure research. Published Tue &amp; Thu · 06:00 IST.</p>
-        </section>
-        ${items.length ? `<div class="filters" id="filterBar">${tags.map(t =>
-          `<span class="filter ${t === activeTag ? "active" : ""}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`
-        ).join("")}</div>` : ""}
-        <div id="itemList">
-          ${!items.length
-            ? `<div class="empty">No teardowns indexed yet.<br/>Use Submit above or wait for Tue / Thu 06:00 IST.</div>`
-            : filtered.map(i => {
-                const meta = [i.tags[0] || "", i.mins ? i.mins : ""].filter(Boolean).join(" · ");
-                return `
-                  <div class="row" data-path="${escapeHtml(i.path)}">
-                    <span class="row-meta">${escapeHtml(i.date)}</span>
-                    <span class="row-title">${escapeHtml(i.title)}</span>
-                    <span class="row-meta">${escapeHtml(meta)}</span>
-                    <span class="row-meta row-score">${escapeHtml(i.score)}</span>
-                  </div>
-                `;
-              }).join("")
-          }
-        </div>
-      `;
-
-      const bar = document.getElementById("filterBar");
-      if (bar) {
-        bar.addEventListener("click", (e) => {
-          if (!e.target.classList.contains("filter")) return;
-          activeTag = e.target.dataset.tag;
-          renderIndex();
-        });
-      }
-
-      document.getElementById("itemList").addEventListener("click", (e) => {
-        const row = e.target.closest(".row");
-        if (!row) return;
-        openTeardown(row.dataset.path);
+  // Parse README index (supports both v6 and v7 bullet formats)
+  function parseReadmeIndex(md) {
+    const marker = "<!-- TEARDOWN_INDEX -->";
+    const idx = md.indexOf(marker);
+    const section = idx !== -1 ? md.slice(idx + marker.length) : md;
+    const entries = [];
+    for (const line of section.split("\n")) {
+      const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–-]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
+      if (!m) continue;
+      const [, dateV6, dateV7, title, path, rest] = m;
+      const minsMatch = rest.match(/~(\d+\s*min)/i);
+      const docsMatch = rest.match(/(\d+\s*docs?)/i);
+      const tags = [...rest.matchAll(/`?(#[a-z0-9-]+)`?/gi)].map(t => t[1].toLowerCase().replace(/^#/, ""));
+      entries.push({
+        date: (dateV6 || dateV7).trim(),
+        title: title.trim(),
+        path: path.trim(),
+        mins: minsMatch ? minsMatch[1] : "",
+        docs: docsMatch ? docsMatch[1] : "",
+        tags,
       });
     }
+    return entries;
+  }
 
-    async function openTeardown(path) {
-      view = "article";
-      const app = document.getElementById("app");
-      app.innerHTML = `<div class="empty">Loading…</div>`;
-      window.scrollTo({ top: 0 });
-      try {
-        const res = await fetch(`${RAW_BASE}/${path}?t=${Date.now()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const md = await res.text();
-        const html = DOMPurify.sanitize(marked.parse(md, { breaks: false, gfm: true }));
-        const ghUrl = `https://github.com/${REPO}/blob/${BRANCH}/${path}`;
-        app.innerHTML = `
-          <div class="article-top">
-            <span class="back-link" id="backBtn">← All teardowns</span>
-            <a href="${ghUrl}" target="_blank" rel="noopener">GitHub ↗</a>
+  function renderIndex() {
+    document.body.className = "view-index";
+    currentPath = "";
+    closeAllDrawers();
+    const app = document.getElementById("app");
+    const readSet = getReadSet();
+    const allTags = [...new Set(items.flatMap(i => i.tags))].slice(0, 6);
+    const filtered = activeTag === "all" ? items : items.filter(i => i.tags.includes(activeTag));
+    const readCount = items.filter(i => readSet.has(i.path)).length;
+
+    app.innerHTML = `
+      <div class="idx-hero">
+        <h1>Research Teardowns</h1>
+        <p>Verbatim primary-source threat research with toggleable tradecraft notes, live artifacts, and in-browser decoding.</p>
+        <div class="rank-strip">
+          <span class="rank-badge">★ ${escapeHtml(getRank(readCount))}</span>
+          <span>·</span>
+          <span>${readCount}/${items.length} read</span>
+          <span>·</span>
+          <span>● read · ○ unread</span>
+        </div>
+      </div>
+      ${allTags.length ? `<div class="filters">
+        <button class="filter-btn ${activeTag === "all" ? "active" : ""}" data-tag="all">all</button>
+        ${allTags.map(t => `<button class="filter-btn ${activeTag === t ? "active" : ""}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}
+      </div>` : ""}
+      <div id="listWrap">
+        ${filtered.length ? filtered.map(it => `
+          <div class="row" data-path="${escapeHtml(it.path)}">
+            <span class="read-dot ${readSet.has(it.path) ? "done" : ""}"></span>
+            <span class="row-date">${escapeHtml(it.date)}</span>
+            <span class="row-title">${escapeHtml(it.title)}</span>
+            <span class="row-meta">${escapeHtml([it.mins, it.docs].filter(Boolean).join(" · "))}</span>
           </div>
-          <article class="prose">${html}</article>
-        `;
-        document.getElementById("backBtn").addEventListener("click", renderIndex);
-        updateProgress();
-      } catch (err) {
-        app.innerHTML = `
-          <div class="article-top"><span class="back-link" id="backBtn">← All teardowns</span></div>
-          <div class="empty">Could not load (${escapeHtml(err.message)}).</div>
-        `;
-        document.getElementById("backBtn").addEventListener("click", renderIndex);
-      }
-    }
+        `).join("") : `<div class="empty">No teardowns yet.</div>`}
+      </div>
+    `;
 
-    function updateProgress() {
-      const bar = document.getElementById("progress");
-      if (view !== "article") { bar.style.width = "0%"; return; }
-      const h = document.documentElement.scrollHeight - window.innerHeight;
-      bar.style.width = h > 0 ? Math.min(100, (window.scrollY / h) * 100) + "%" : "0%";
-    }
-    window.addEventListener("scroll", updateProgress, { passive: true });
-
-    document.getElementById("homeLink").addEventListener("click", () => {
+    app.querySelectorAll(".filter-btn").forEach(b => b.addEventListener("click", () => {
+      activeTag = b.dataset.tag;
       renderIndex();
-      window.scrollTo({ top: 0 });
-    });
+    }));
+    app.querySelectorAll(".row").forEach(r => r.addEventListener("click", () => openTeardown(r.dataset.path)));
+    document.getElementById("progressFill").style.width = "0%";
+  }
 
-    document.getElementById("submitForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const url = document.getElementById("urlInput").value.trim();
-      const passcode = passEl.value.trim();
-      const btn = document.getElementById("submitBtn");
-      const status = document.getElementById("status");
+  // Extract structured artifacts from rendered article text (pure client-side)
+  function extractArtifacts(text) {
+    const uniq = (arr) => [...new Set(arr.map(x => x.trim()).filter(Boolean))].slice(0, 25);
+    const eventIds = uniq([...text.matchAll(/\bEvent\s*(?:ID)?\s*[:#]?\s*(\d{3,4})\b/gi)].map(m => `Event ID ${m[1]}`));
+    const cves = uniq(text.match(/\bCVE-\d{4}-\d{4,7}\b/gi) || []);
+    const processes = uniq(text.match(/\b[a-z0-9_.-]+\.(?:exe|dll|sys|ps1|bat|cmd|vbs|sh|plist|dylib|jsp)\b/gi) || []);
+    const paths = uniq([
+      ...(text.match(/[A-Za-z]:\\(?:[^\s"'`<>|]+\\)*[^\s"'`<>|]+/g) || []),
+      ...(text.match(/(?:\/(?:tmp|etc|var|opt|Users|Library|home|bin|usr)[^\s"'`<>|)]{2,})/g) || []),
+    ]);
+    const hashes = uniq(text.match(/\b(?:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{32})\b/gi) || []);
+    const ips = uniq(text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || []);
+    return { "Event IDs": eventIds, "CVEs": cves, "Processes / Files": processes, "Paths": paths, "Hashes": hashes, "IPs": ips };
+  }
 
-      status.style.display = "block";
-      status.className = "status";
-      status.textContent = "Queueing…";
-      btn.disabled = true;
-
-      try {
-        const res = await fetch("/api/submit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url, passcode }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-
-        localStorage.setItem(PASS_KEY, passcode);
-        document.getElementById("urlInput").value = "";
-        status.innerHTML = `Queued — check <a href="https://github.com/${REPO}/actions" target="_blank" rel="noopener">Actions</a> (~60–90s).`;
-      } catch (err) {
-        status.className = "status err";
-        status.textContent = err.message;
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    async function init() {
-      try {
-        const res = await fetch(`${RAW_BASE}/README.md?t=${Date.now()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const readme = await res.text();
-        items = parseReadmeIndex(readme);
-        renderIndex();
-      } catch (err) {
-        document.getElementById("app").innerHTML =
-          `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
-      }
+  // Cross-article "Déjà Vu" Pattern Memory in localStorage
+  function updateAndCheckDejaVu(path, title, artifacts) {
+    const mem = lsGet("rnd_artifact_mem", {});
+    const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])];
+    const hits = new Map();
+    for (const [otherPath, info] of Object.entries(mem)) {
+      if (otherPath === path) continue;
+      const shared = (info.terms || []).filter(t => flat.includes(t));
+      if (shared.length) hits.set(otherPath, { title: info.title, shared: shared.slice(0, 4) });
     }
+    mem[path] = { title, terms: flat.slice(0, 40) };
+    lsSet("rnd_artifact_mem", mem);
+    return [...hits.entries()];
+  }
 
-    init();
-  </script>
+  function renderArtifactsDrawer() {
+    const body = document.getElementById("artifactsBody");
+    const groups = Object.entries(currentArtifacts).filter(([, arr]) => arr.length);
+    const total = groups.reduce((acc, [, arr]) => acc + arr.length, 0);
+    document.getElementById("artifactCount").textContent = String(total);
+    if (!groups.length) {
+      body.innerHTML = `<div class="empty" style="padding:28px 0;">No structured artifacts detected in this article.</div>`;
+      return;
+    }
+    body.innerHTML = groups.map(([label, arr]) => `
+      <div class="sd-group">
+        <div class="sd-group-title">${escapeHtml(label)} (${arr.length})</div>
+        <div class="chip-list">
+          ${arr.map(v => {
+            const shown = defangOn && (label === "IPs" || label === "Paths") ? defang(v) : v;
+            return `<button class="artifact-chip" type="button" data-type="${escapeHtml(label)}" data-val="${escapeHtml(v)}">${escapeHtml(shown)}</button>`;
+          }).join("")}
+        </div>
+      </div>
+    `).join("");
+
+    body.querySelectorAll(".artifact-chip").forEach(chip => chip.addEventListener("click", () => {
+      openRuleModal(chip.dataset.type, chip.dataset.val);
+    }));
+  }
+
+  // Hunt Rule Starter Generator
+  function buildRule(type, val, fmt) {
+    const safe = val.replace(/'/g, "");
+    const eid = (safe.match(/\d{3,4}/) || [""])[0];
+    if (fmt === "sigma") {
+      if (type === "Event IDs" && eid) {
+        return `title: Detect ${safe}\nstatus: experimental\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: ${eid}\n  condition: selection\nlevel: medium`;
+      }
+      return `title: Hunt ${safe}\nstatus: experimental\nlogsource:\n  product: windows\n  category: process_creation\ndetection:\n  selection:\n    - Image|endswith: '${safe}'\n    - CommandLine|contains: '${safe}'\n  condition: selection\nlevel: medium`;
+    }
+    if (fmt === "kql") {
+      if (type === "Event IDs" && eid) return `Event\n| where EventID == ${eid}\n| project TimeGenerated, Computer, RenderedDescription`;
+      return `DeviceProcessEvents\n| where FileName has "${safe}" or ProcessCommandLine has "${safe}"\n| project Timestamp, DeviceName, InitiatingProcessFileName, ProcessCommandLine`;
+    }
+    if (type === "Event IDs" && eid) return `index=windows EventCode=${eid} | stats count by host, Account_Name`;
+    return `index=* "${safe}" | stats count min(_time) max(_time) by host, user`;
+  }
+  function openRuleModal(type, value) {
+    activeRuleArtifact = { type, value };
+    document.getElementById("ruleCode").textContent = buildRule(type, value, activeRuleFmt);
+    document.getElementById("ruleModal").classList.add("open");
+  }
+
+  // Pins storage & Junior Brief export
+  const getPins = () => lsGet("rnd_pins", []);
+  const savePins = (pins) => { lsSet("rnd_pins", pins); renderPinsDrawer(); };
+  function renderPinsDrawer() {
+    const pins = getPins();
+    const curPins = pins.filter(p => p.path === currentPath);
+    document.getElementById("pinCount").textContent = String(curPins.length);
+    const body = document.getElementById("pinsBody");
+    if (!pins.length) {
+      body.innerHTML = `<div class="empty" style="padding:28px 0;">Select any line in the article and tap <strong>Pin Highlight</strong>.</div>`;
+      return;
+    }
+    body.innerHTML = pins.map((p, idx) => `
+      <div class="pin-card">
+        <div>${escapeHtml(p.text)}</div>
+        <div class="pin-meta">
+          <span>${escapeHtml(p.title.slice(0, 32))}</span>
+          <button class="pin-del" data-idx="${idx}" type="button">remove</button>
+        </div>
+      </div>
+    `).join("");
+    body.querySelectorAll(".pin-del").forEach(b => b.addEventListener("click", () => {
+      const next = getPins();
+      next.splice(Number(b.dataset.idx), 1);
+      savePins(next);
+    }));
+  }
+
+  // Inline Base64 / UTF-16LE / Hex Live Decoder
+  function tryDecodeSelection(raw) {
+    const s = raw.trim().replace(/^["'`]+|["'`]+$/g, "");
+    if (s.length < 8) return "";
+    // Hex string check
+    if (/^[0-9a-fA-F]{12,}$/.test(s) && s.length % 2 === 0 && !/^[0-9]+$/.test(s)) {
+      try {
+        const bytes = new Uint8Array(s.match(/.{2}/g).map(b => parseInt(b, 16)));
+        const txt = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        if (/^[\x20-\x7E\r\n\t]+$/.test(txt)) return `HEX → ${txt}`;
+      } catch {}
+    }
+    // Base64 / PowerShell UTF-16LE check
+    if (/^[A-Za-z0-9+/=]{8,}$/.test(s) && s.length % 4 === 0) {
+      try {
+        const bin = atob(s);
+        const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+        // PowerShell -EncodedCommand is UTF-16LE (every other byte is 0x00 for ASCII)
+        const nulls = bytes.filter((b, i) => i % 2 === 1 && b === 0).length;
+        if (bytes.length >= 4 && nulls >= bytes.length / 3) {
+          const u16 = new TextDecoder("utf-16le").decode(bytes);
+          if (/^[\x20-\x7E\r\n\t]+$/.test(u16)) return `B64 (UTF-16LE) → ${u16}`;
+        }
+        const utf8 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        if (/^[\x20-\x7E\r\n\t]+$/.test(utf8)) return `B64 (UTF-8) → ${utf8}`;
+      } catch {}
+    }
+    return "";
+  }
+
+  async function openTeardown(path) {
+    document.body.className = "view-article";
+    currentPath = path;
+    closeAllDrawers();
+    const app = document.getElementById("app");
+    app.innerHTML = `<div class="empty">Loading…</div>`;
+    window.scrollTo({ top: 0 });
+
+    try {
+      const res = await fetch(`${RAW_BASE}/${path}?t=${Date.now()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const md = await res.text();
+      const html = DOMPurify.sanitize(marked.parse(md, { breaks: false, gfm: true }));
+      const showNotes = lsGet("rnd_show_notes", true);
+
+      app.innerHTML = `
+        <div class="dejavu-pill" id="dejavuPill"></div>
+        <article class="prose ${showNotes ? "" : "hide-notes"}" id="articleBody">${html}</article>
+      `;
+
+      const articleEl = document.getElementById("articleBody");
+      const h1 = articleEl.querySelector("h1");
+      currentTitle = h1 ? h1.textContent.trim() : path;
+      const srcLink = [...articleEl.querySelectorAll("a")].find(a => /original article/i.test(a.textContent || ""));
+      currentSourceUrl = srcLink ? srcLink.href : `https://github.com/${REPO}/blob/${BRANCH}/${path}`;
+
+      // Enhance images (no-referrer + click-to-zoom lightbox)
+      articleEl.querySelectorAll("img").forEach(img => {
+        img.setAttribute("loading", "lazy");
+        img.setAttribute("referrerpolicy", "no-referrer");
+        img.addEventListener("click", () => {
+          document.getElementById("lightboxImg").src = img.src;
+          document.getElementById("lightboxCaption").textContent = img.alt || "Figure";
+          document.getElementById("lightbox").classList.add("open");
+        });
+      });
+
+      // Add hover Copy pill to every code block
+      articleEl.querySelectorAll("pre").forEach(pre => {
+        const wrap = document.createElement("div");
+        wrap.className = "code-wrap";
+        pre.parentNode.insertBefore(wrap, pre);
+        wrap.appendChild(pre);
+        const btn = document.createElement("button");
+        btn.className = "copy-btn";
+        btn.type = "button";
+        btn.textContent = "Copy";
+        btn.addEventListener("click", () => {
+          navigator.clipboard?.writeText(pre.innerText);
+          btn.textContent = "Copied ✓";
+          setTimeout(() => btn.textContent = "Copy", 1200);
+          toast("Code copied");
+        });
+        wrap.appendChild(btn);
+      });
+
+      // Tag supplemental Analyst Notes & wrapper sections for clean Notes ON/OFF toggle
+      articleEl.querySelectorAll("blockquote").forEach(bq => {
+        const t = (bq.textContent || "").trim();
+        if (/^(Analyst Notes|Reader Clarifications|Plain-English Walkthrough|Context:|Before You Read|Mental Model:|Pipeline v\d+)/i.test(t)) {
+          bq.classList.add("suppl-block");
+          if (/^(Analyst Notes|Reader Clarifications|Plain-English Walkthrough)/i.test(t)) {
+            bq.classList.add("analyst-note");
+          }
+        }
+      });
+      articleEl.querySelectorAll("h2, h3").forEach(h => {
+        const t = (h.textContent || "").trim();
+        const isWrap = /^(Key Terms Glossary|2\.\s*Primitive Transfer Bridge|3\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|4\.\s*Verified Sources|5\.\s*Verified Sources)/i.test(t);
+        if (!isWrap) return;
+        const level = h.tagName;
+        h.classList.add("suppl-block");
+        let cur = h.nextElementSibling;
+        while (cur) {
+          if (cur.tagName === "HR" || cur.tagName === "H2" || (level === "H3" && cur.tagName === "H3")) break;
+          cur.classList.add("suppl-block");
+          cur = cur.nextElementSibling;
+        }
+      });
+
+      // Build desktop dot rail & mobile jump list
+      sectionNodes = [...articleEl.querySelectorAll("h2, h3")].filter(h => (h.textContent || "").trim().length > 1);
+      const rail = document.getElementById("dotRail");
+      const jumpList = document.getElementById("jumpList");
+      rail.innerHTML = sectionNodes.map((h, i) => `<button class="rail-dot" data-idx="${i}" type="button"><span>${escapeHtml(h.textContent.trim())}</span></button>`).join("");
+      jumpList.innerHTML = sectionNodes.map((h, i) => `<button class="jump-item" data-idx="${i}" type="button">${escapeHtml(h.textContent.trim())}</button>`).join("");
+      rail.querySelectorAll(".rail-dot").forEach(b => b.addEventListener("click", () => sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" })));
+      jumpList.querySelectorAll(".jump-item").forEach(b => b.addEventListener("click", () => {
+        sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" });
+        document.getElementById("jumpSheet").classList.remove("open");
+      }));
+
+      // Extract Artifacts + Check Déjà Vu cross-article patterns
+      currentArtifacts = extractArtifacts(articleEl.innerText || "");
+      renderArtifactsDrawer();
+      renderPinsDrawer();
+      const hits = updateAndCheckDejaVu(path, currentTitle, currentArtifacts);
+      const dv = document.getElementById("dejavuPill");
+      if (hits.length) {
+        const [hitPath, info] = hits[0];
+        dv.innerHTML = `<strong>Déjà Vu:</strong> ${info.shared.map(x => `<code>${escapeHtml(x)}</code>`).join(", ")} also appeared in <a data-jump-art="${escapeHtml(hitPath)}">${escapeHtml(info.title)}</a>`;
+        dv.classList.add("show");
+        dv.querySelector("a").addEventListener("click", () => openTeardown(hitPath));
+      }
+
+      updateProgress();
+    } catch (err) {
+      app.innerHTML = `<div class="empty">Could not load (${escapeHtml(err.message)}).</div>`;
+    }
+  }
+
+  function updateProgress() {
+    const fill = document.getElementById("progressFill");
+    const tl = document.getElementById("timeLeft");
+    if (!document.body.classList.contains("view-article")) { fill.style.width = "0%"; return; }
+    const h = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = h > 0 ? Math.min(1, Math.max(0, window.scrollY / h)) : 0;
+    fill.style.width = (pct * 100) + "%";
+    const words = (document.getElementById("articleBody")?.innerText || "").split(/\s+/).length;
+    const minsLeft = Math.max(0, Math.ceil(((1 - pct) * words) / 225));
+    tl.textContent = minsLeft === 0 ? "Finished ✓" : `~${minsLeft} min left`;
+    if (pct >= 0.85 && currentPath) markRead(currentPath);
+
+    let activeIdx = 0;
+    sectionNodes.forEach((n, i) => { if (n.getBoundingClientRect().top <= 140) activeIdx = i; });
+    document.querySelectorAll(".rail-dot").forEach((d, i) => d.classList.toggle("active", i === activeIdx));
+  }
+  window.addEventListener("scroll", updateProgress, { passive: true });
+
+  const closeAllDrawers = () => {
+    document.getElementById("artifactsDrawer").classList.remove("open");
+    document.getElementById("pinsDrawer").classList.remove("open");
+    document.getElementById("selBar").classList.remove("show");
+  };
+
+  // Wire HUD buttons
+  document.getElementById("brandBtn").addEventListener("click", renderIndex);
+  document.getElementById("notesToggle").addEventListener("click", toggleNotes);
+  document.getElementById("themeBtn").addEventListener("click", cycleTheme);
+  document.getElementById("fontBtn").addEventListener("click", toggleFont);
+  document.getElementById("sizeBtn").addEventListener("click", cycleSize);
+  document.getElementById("helpBtn").addEventListener("click", () => document.getElementById("helpModal").classList.add("open"));
+  document.getElementById("artifactsBtn").addEventListener("click", () => {
+    document.getElementById("pinsDrawer").classList.remove("open");
+    document.getElementById("artifactsDrawer").classList.toggle("open");
+  });
+  document.getElementById("closeArtifacts").addEventListener("click", () => document.getElementById("artifactsDrawer").classList.remove("open"));
+  document.getElementById("pinsBtn").addEventListener("click", () => {
+    document.getElementById("artifactsDrawer").classList.remove("open");
+    document.getElementById("pinsDrawer").classList.toggle("open");
+  });
+  document.getElementById("closePins").addEventListener("click", () => document.getElementById("pinsDrawer").classList.remove("open"));
+  document.getElementById("defangToggle").addEventListener("click", (e) => {
+    defangOn = !defangOn;
+    e.currentTarget.textContent = defangOn ? "Defang: ON" : "Defang: OFF";
+    renderArtifactsDrawer();
+  });
+  document.getElementById("copyAllArtifacts").addEventListener("click", () => {
+    const out = Object.entries(currentArtifacts).filter(([, a]) => a.length)
+      .map(([k, a]) => `## ${k}\n` + a.map(v => `- ${defangOn && (k === "IPs" || k === "Paths") ? defang(v) : v}`).join("\n")).join("\n\n");
+    navigator.clipboard?.writeText(out || "No artifacts");
+    toast("All artifacts copied");
+  });
+  document.getElementById("exportBriefBtn").addEventListener("click", () => {
+    const curPins = getPins().filter(p => p.path === currentPath);
+    const brief = [
+      `### ${currentTitle}`,
+      currentSourceUrl ? `Source: ${currentSourceUrl}` : "",
+      curPins.length ? "\n**Key Highlights:**\n" + curPins.map(p => `> ${p.text}`).join("\n\n") : "",
+      "\n**Top Artifacts:**\n" + Object.entries(currentArtifacts).filter(([, a]) => a.length).map(([k, a]) => `- **${k}:** ${a.slice(0, 6).join(", ")}`).join("\n"),
+    ].filter(Boolean).join("\n");
+    navigator.clipboard?.writeText(brief);
+    toast("Junior brief copied ✓");
+  });
+  document.getElementById("clearPinsBtn").addEventListener("click", () => {
+    savePins(getPins().filter(p => p.path !== currentPath));
+    toast("Cleared article pins");
+  });
+
+  // Rule modal tabs & copy
+  document.querySelectorAll("[data-fmt]").forEach(btn => btn.addEventListener("click", () => {
+    activeRuleFmt = btn.dataset.fmt;
+    document.querySelectorAll("[data-fmt]").forEach(b => b.classList.toggle("notes-pill", b === btn));
+    document.getElementById("ruleCode").textContent = buildRule(activeRuleArtifact.type, activeRuleArtifact.value, activeRuleFmt);
+  }));
+  document.getElementById("copyRuleBtn").addEventListener("click", () => {
+    navigator.clipboard?.writeText(document.getElementById("ruleCode").textContent);
+    toast(`${activeRuleFmt.toUpperCase()} rule copied ✓`);
+  });
+  document.getElementById("copyArtifactRaw").addEventListener("click", () => {
+    const val = defangOn ? defang(activeRuleArtifact.value) : activeRuleArtifact.value;
+    navigator.clipboard?.writeText(val);
+    toast("Artifact copied");
+  });
+
+  // Text selection floating bar (Pin + Defang + Live Decoder)
+  document.addEventListener("mouseup", () => {
+    if (!document.body.classList.contains("view-article")) return;
+    const sel = window.getSelection();
+    const txt = (sel?.toString() || "").trim();
+    const bar = document.getElementById("selBar");
+    if (txt.length < 4 || !sel.rangeCount) { bar.classList.remove("show"); return; }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    const dec = tryDecodeSelection(txt);
+    const decEl = document.getElementById("selDecoded");
+    decEl.style.display = dec ? "block" : "none";
+    decEl.textContent = dec;
+    bar.style.top = Math.max(58, rect.top - 52) + "px";
+    bar.style.left = Math.min(window.innerWidth - 260, Math.max(12, rect.left)) + "px";
+    bar.classList.add("show");
+    bar.dataset.txt = txt;
+  });
+  document.getElementById("pinSelectionBtn").addEventListener("click", () => {
+    const txt = document.getElementById("selBar").dataset.txt || "";
+    if (!txt) return;
+    const next = getPins();
+    next.unshift({ path: currentPath, title: currentTitle, text: txt });
+    savePins(next);
+    document.getElementById("selBar").classList.remove("show");
+    toast("Pinned to Evidence Drawer ✓");
+  });
+  document.getElementById("defangSelectionBtn").addEventListener("click", () => {
+    const txt = document.getElementById("selBar").dataset.txt || "";
+    navigator.clipboard?.writeText(defang(txt));
+    document.getElementById("selBar").classList.remove("show");
+    toast("Copied defanged ✓");
+  });
+
+  // Modals close & mobile jump
+  document.getElementById("mobileJumpBtn").addEventListener("click", () => document.getElementById("jumpSheet").classList.add("open"));
+  ["closeLightbox","closeRule","closeHelp","closeJump"].forEach(id => {
+    document.getElementById(id).addEventListener("click", (e) => e.currentTarget.closest(".overlay").classList.remove("open"));
+  });
+  document.querySelectorAll(".overlay").forEach(ov => ov.addEventListener("click", (e) => {
+    if (e.target === ov) ov.classList.remove("open");
+  }));
+
+  // Submit Drawer (preserves existing Cloudflare Pages /api/submit contract)
+  document.getElementById("submitToggleBtn").addEventListener("click", () => {
+    document.getElementById("drawer").classList.toggle("open");
+  });
+  document.getElementById("submitForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = document.getElementById("urlInput").value.trim();
+    const passcode = document.getElementById("passInput").value;
+    const status = document.getElementById("submitStatus");
+    status.textContent = "Dispatching…";
+    try {
+      const res = await fetch("/api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, passcode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      status.textContent = res.ok ? `Triggered ✓ (${data.message || "check Runs"})` : `Error: ${data.error || res.status}`;
+      if (res.ok) document.getElementById("urlInput").value = "";
+    } catch (err) {
+      status.textContent = `Network error: ${err.message}`;
+    }
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (["INPUT","TEXTAREA"].includes(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "escape") {
+      const anyModal = document.querySelector(".overlay.open");
+      if (anyModal) { anyModal.classList.remove("open"); return; }
+      if (document.querySelector(".side-drawer.open")) { closeAllDrawers(); return; }
+      if (document.body.classList.contains("view-article")) renderIndex();
+    } else if (k === "n" && document.body.classList.contains("view-article")) {
+      toggleNotes();
+    } else if (k === "e" && document.body.classList.contains("view-article")) {
+      document.getElementById("pinsDrawer").classList.remove("open");
+      document.getElementById("artifactsDrawer").classList.toggle("open");
+    } else if (k === "p" && document.body.classList.contains("view-article")) {
+      document.getElementById("artifactsDrawer").classList.remove("open");
+      document.getElementById("pinsDrawer").classList.toggle("open");
+    } else if (k === "t") {
+      cycleTheme();
+    } else if (k === "f") {
+      toggleFont();
+    } else if (k === "s") {
+      cycleSize();
+    } else if (k === "?") {
+      document.getElementById("helpModal").classList.toggle("open");
+    } else if ((k === "j" || k === "k") && sectionNodes.length) {
+      const curIdx = sectionNodes.findIndex(n => n.getBoundingClientRect().top > 40);
+      const next = k === "j"
+        ? Math.min(sectionNodes.length - 1, curIdx === -1 ? sectionNodes.length - 1 : curIdx)
+        : Math.max(0, (curIdx === -1 ? sectionNodes.length : curIdx) - 2);
+      sectionNodes[next]?.scrollIntoView({ behavior: "smooth" });
+    }
+  });
+
+  async function init() {
+    try {
+      const res = await fetch(`${RAW_BASE}/README.md?t=${Date.now()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const readme = await res.text();
+      items = parseReadmeIndex(readme);
+      renderIndex();
+    } catch (err) {
+      document.getElementById("app").innerHTML = `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
+    }
+  }
+  init();
+</script>
 </body>
 </html>
