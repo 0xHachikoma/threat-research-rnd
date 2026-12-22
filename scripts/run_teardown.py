@@ -157,6 +157,7 @@ IGNORED_HEADING_PATTERNS = (
     r"^(try|explore|learn\s+more|sign\s*up)",
     r"^related\s+(posts|articles|research|reading)",
     r"^about\s+(the\s+author|\w+\s+research)",
+    r"(?:^|\W)(support(\s+us)?|donate|patreon|sponsors?|buy\s+me\s+a\s+coffee)\s*$",
 )
 
 TAG_RULES: List[Tuple[str, Tuple[str, ...]]] = [
@@ -712,7 +713,7 @@ def run_programmatic_checks(
         )
 
     # 7. Safe Personal-Mac Lab checks
-    if re.search(r"(?m)^```(?:cat\b|python3?\s+/tmp|bash\s+cat)", section_4):
+    if re.search(r"(?m)^[ \t]*```(?:[ \t]*(?:bash|sh|zsh|shell|python3?)?[ \t]+)?(?:cat\b|python3?\s+/tmp)", section_4):
         critical.append(
             "BROKEN FENCE TAG: Section 4 puts a shell command on the opening ``` line (e.g., ```cat << 'EOF'). Put ```bash on its own line first."
         )
@@ -818,7 +819,7 @@ def station_3_write_draft(
     feedback_block = ""
     if critic_feedback:
         feedback_block = f"""
-### REVISION REQUIRED — Fix EVERY single item below:
+### REVISION REQUIRED — Fix EVERY single item below (DO NOT shorten or compress Section 2; preserve or expand its technical walkthroughs, word count, and verified citations):
 {critic_feedback}
 """
 
@@ -911,7 +912,13 @@ rm -rf /tmp/lab_demo.py /tmp/<any_lab_dir>
 * **Today's 2 Questions:** Two mechanism questions with `<details><summary>Reveal Answer</summary>...</details>`.
 """
     raw_md = call_gemini_with_retry(client, prompt, temperature=0.2)
-    return re.sub(r"(?m)^```(cat\b|python3?\s+/tmp)", r"```bash\n\1", raw_md)
+    # Normalize broken opening fences like ```cat, ```bash cat, ``` cat, ```python3 /tmp
+    raw_md = re.sub(
+        r"(?m)^([ \t]*)```(?:[ \t]*(?:bash|sh|zsh|shell|python3?)?[ \t]+)?(cat\b.*|python3?\s+/tmp.*)",
+        r"\1```bash\n\1\2",
+        raw_md,
+    )
+    return raw_md
 
 
 def station_4_independent_critic(
