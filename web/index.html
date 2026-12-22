@@ -551,12 +551,17 @@
       border-left: 1px solid var(--border);
       z-index: 80;
       transform: translateX(102%);
-      transition: transform 0.22s ease;
+      visibility: hidden;
+      transition: transform 0.22s ease, visibility 0.22s ease;
       display: flex;
       flex-direction: column;
+      box-shadow: none;
+    }
+    .side-drawer.open {
+      transform: translateX(0);
+      visibility: visible;
       box-shadow: -18px 0 48px rgba(0,0,0,0.45);
     }
-    .side-drawer.open { transform: translateX(0); }
     .sd-head {
       padding: 14px 16px;
       border-bottom: 1px solid var(--border);
