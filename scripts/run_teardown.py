@@ -217,6 +217,34 @@ def has_broken_fence(md: str) -> bool:
     )
 
 
+def _clean_doc_title(title: str) -> str:
+    """Keeps Tavily doc titles short and readable (strips dumped page descriptions)."""
+    t = re.sub(r"\s+", " ", (title or "")).strip()
+    for sep in (" ## ", " # ", " | ", " — ", " - Overview"):
+        if sep in t:
+            t = t.split(sep, 1)[0].strip()
+    if len(t) > 70 and ". " in t:
+        t = t.split(". ", 1)[0].strip()
+    if len(t) > 72:
+        t = t[:69].rsplit(" ", 1)[0].strip() + "..."
+    return t
+
+
+def _clean_doc_url(url: str) -> str:
+    """Strips truncated Apple doc fragments and raw .md suffixes."""
+    u = (url or "").strip()
+    if "developer.apple.com/documentation/" in u and u.endswith(".md"):
+        u = u[:-3]
+    if "#//apple" in u and not re.search(r"#//apple_ref/doc/uid/\S+", u):
+        u = u.split("#", 1)[0]
+    return u
+
+
+def _strip_stray_cjk(md: str) -> str:
+    """Removes isolated stray CJK token glitches (e.g., '* 柏 **Why...**')."""
+    return re.sub(r"(?<=\s)[\u4e00-\u9fff](?=\s)", "", md).replace("  ", " ")
+
+
 def _is_ignored_heading(heading: str) -> bool:
     low = heading.strip().lower()
     if not low or low in IGNORED_HEADINGS:
@@ -418,7 +446,8 @@ def parse_article_to_sections(url: str) -> Dict[str, Any]:
             continue
 
         if el.name == "pre":
-            code_txt = el.get_text("\n", strip=False).strip("\n")
+            code_txt = el.get_text("", strip=False).strip("\n")
+            code_txt = re.sub(r"\n{3,}", "\n\n", code_txt)
             if code_txt.strip():
                 current["blocks"].append(
                     {
@@ -565,10 +594,12 @@ def search_verified_doc(
             continue
         if not _token_overlap_ok(concept, title, snippet, url):
             continue
+        clean_url = _clean_doc_url(url)
+        clean_title = _clean_doc_title(title)
         return {
             "concept": concept,
-            "title": title,
-            "url": url,
+            "title": clean_title or concept,
+            "url": clean_url,
             "snippet": snippet,
         }
     return None
@@ -631,7 +662,7 @@ Original Section (already shown verbatim to the reader):
     if bad:
         print(f"[Stage 2] Stripped {len(bad)} unverified URL(s) in section '{section['id']}': {bad}")
         note = strip_unverified_links(note, allowed_urls)
-    return note.strip()
+    return _strip_stray_cjk(note).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -672,7 +703,7 @@ This is Review Round {round_num}. Read each section + its Plain-English Walkthro
 Identify **ONLY genuinely confusing, unexplained, or jargon-heavy gaps** where you would stop and ask *"Wait — what does that actually mean?"* or *"Why did the researcher do that step?"*.
 
 Rules:
-- Emit at most {MAX_QUESTIONS_PER_ROUND} concrete questions total across the whole article (0 is GREAT if everything is already crystal clear!).
+{("IMPORTANT (Round 1): Emit **3 to 5** sharp, genuinely useful questions covering non-obvious code syntax, OS mechanics, crypto nuances, or investigative leaps a non-C++/non-Rust threat researcher would actually pause on. Do NOT return [] on Round 1." if round_num == 1 else f"Emit at most {MAX_QUESTIONS_PER_ROUND} remaining concrete questions total (return [] ONLY if every gap is genuinely clear now).")}
 - Do NOT ask trivia questions (CVE numbers, donation links, generic "tell me more").
 - Set `"route"` to:
   - `"scout"` if answering cleanly needs an official external doc/spec lookup (include a concise `"search_query"`).
@@ -756,7 +787,7 @@ Current Annotation (do not repeat it verbatim):
 """
     ans = call_gemini(client, prompt, temperature=0.15)
     ans = strip_unverified_links(ans, allowed_urls)
-    return ans.strip()
+    return _strip_stray_cjk(ans).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -834,12 +865,14 @@ Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapp
 - **SaaS / Enterprise Apps:** 1–2 concrete lines
 
 ## 3. Safe Personal-Mac Lab (5–10 Min)
-Safe, self-contained **Python stdlib** demo (or clearly note pip dep) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and a 1-line `rm -rf /tmp/lab_demo.py` cleanup.
+Safe, self-contained **Python stdlib** demo (if a third-party package like `cryptography` is needed, create a temporary venv: `python3 -m venv /tmp/lab_venv && /tmp/lab_venv/bin/pip install -q cryptography && /tmp/lab_venv/bin/python /tmp/lab_demo.py` so it works on macOS PEP 668) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and cleanup `rm -rf /tmp/lab_demo.py /tmp/lab_venv`.
 
 ## 4. Blind Recall Check
 * **60-Second Look Back:**
 {prev_recall_block}
-* **Today's 2 Questions:** Two cause-and-effect mechanism questions (NO trivia), each with `<details><summary>Reveal Answer</summary>...</details>`.
+* **Today's 2 Questions:**
+  1. <cause-and-effect mechanism question — NO trivia> <details><summary>Reveal Answer</summary>...</details>
+  2. <cause-and-effect mechanism question — NO trivia> <details><summary>Reveal Answer</summary>...</details>
 
 NEVER invent URLs. Only cite links from Verified Concept Docs JSON below.
 
@@ -864,6 +897,7 @@ Article Overview:
             intro_part, closing_part = after_intro.split("<<<CLOSING_MD>>>", 1)
             intro_md = normalize_broken_fences(intro_part.strip())
             closing_md = normalize_broken_fences(closing_part.strip())
+            closing_md = re.sub(r"(\*\*Today's 2 Questions:\*\*)\s*Two cause-and-effect[^\n]*", r"\1", closing_md)
         elif "## 2. Primitive Transfer Bridge" in raw:
             i_part, c_part = raw.split("## 2. Primitive Transfer Bridge", 1)
             intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
