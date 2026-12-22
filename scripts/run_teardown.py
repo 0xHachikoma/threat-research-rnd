@@ -308,6 +308,39 @@ def strip_unverified_links(md: str, allowed_urls: Set[str]) -> str:
     return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", _repl, md)
 
 
+def _strip_line_number_gutter(code_txt: str) -> str:
+    """Strips embedded syntax-highlighter line-number gutters (e.g. '1let key_str =')."""
+    lines = code_txt.splitlines()
+    non_empty = [ln for ln in lines if ln.strip()]
+    if len(non_empty) < 3:
+        return code_txt
+
+    parsed = []
+    seq_hits = 0
+    expected = 1
+    for ln in lines:
+        m = re.match(r"^\s*(\d{1,4})(.*)$", ln)
+        if m:
+            num = int(m.group(1))
+            rest = m.group(2)
+            # Only treat as gutter if numbers count up monotonically from 1
+            if num == expected:
+                seq_hits += 1
+                expected += 1
+                # Remove only a single separator space (preserve multi-space code indentation)
+                if rest.startswith(" ") and not rest.startswith("  "):
+                    rest = rest[1:]
+                parsed.append((True, rest))
+                continue
+        parsed.append((False, ln))
+
+    # Apply only when most lines follow a 1, 2, 3... sequence
+    if seq_hits >= max(3, int(len(lines) * 0.65)):
+        cleaned_lines = [rest for _, rest in parsed]
+        return "\n".join(cleaned_lines)
+    return code_txt
+
+
 def _guess_code_lang(text: str) -> str:
     low = text.lower().strip()
     if low.startswith(("% ", "$ ", "#!/bin", "file ", "codesign ", "ls ", "cat ", "strings ", "otool ", "nm ", "sudo ")):
@@ -446,7 +479,10 @@ def parse_article_to_sections(url: str) -> Dict[str, Any]:
             continue
 
         if el.name == "pre":
+            for gutter in el.select(".lineno, .linenodiv, .line-number, .linenumber, .line-numbers-rows, .ln, .lnt, .hljs-ln-numbers, .crayon-nums, .enlighter-linenumbers"):
+                gutter.decompose()
             code_txt = el.get_text("", strip=False).strip("\n")
+            code_txt = _strip_line_number_gutter(code_txt)
             code_txt = re.sub(r"\n{3,}", "\n\n", code_txt)
             if code_txt.strip():
                 current["blocks"].append(
