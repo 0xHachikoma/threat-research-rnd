@@ -9,6 +9,7 @@ Automated 5-station primary-source threat research teardown pipeline:
 
 ## Teardown Index
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-23** · [PyMilvus Supply Chain Attack Targets Cloud and AI Developer Credentials](teardowns/2026-12-23-pymilvus-supply-chain-attack-targets-cloud-and-a.md) · ~5 min · 2 docs · 0 Q&As
 - [ ] **2026-12-23** · [Unpatched critical vulnerabilities in orjson](teardowns/2026-12-23-unpatched-critical-vulnerabilities-in-orjson.md) · ~6 min · 1 docs · 1 Q&As
 - [ ] **2026-12-23** · [NemesIIS Aftermath: Attacker Activity Seen Agentlessly](teardowns/2026-12-23-nemesiis-aftermath-attacker-activity-seen-agentl.md) · ~8 min · 2 docs · 0 Q&As
 - [ ] **2026-12-23** · [Heartbreaker 💔](teardowns/2026-12-23-heartbreaker.md) · ~12 min · 4 docs · 1 Q&As
