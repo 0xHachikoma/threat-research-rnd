@@ -817,7 +817,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         for b in sec["blocks"]:
             if b["type"] == "image":
                 continue
-            raw_t = "\n".join(b["items"]) if b["type"] == "list" else b["text"]
+            raw_t = "\n".join(b.get("items", [])) if b["type"] == "list" else b.get("text", "")
             for u in re.findall(r"https?://[^\s\)\]>\"'`]+", raw_t):
                 source_urls.add(u.rstrip("/.,;"))
 
@@ -862,7 +862,7 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
 def agent_1_extract_concepts(client: genai.Client, article: Dict[str, Any]) -> List[Dict[str, str]]:
     sample_text = "\n\n".join(
         f"## {s['heading']}\n" + "\n".join(
-            b["text"] if b["type"] not in ("list", "image") else (" ".join(b["items"]) if b["type"] == "list" else "")
+            b.get("text", "") if b["type"] not in ("list", "image") else (" ".join(b.get("items", [])) if b["type"] == "list" else "")
             for b in s["blocks"]
         )
         for s in article["sections"]
@@ -1277,7 +1277,7 @@ def agent_5_build_companion(
     summary_context = "\n\n".join(
         f"### {s['heading']}\n"
         + "\n".join(
-            b["text"][:400] if b["type"] != "list" else " ".join(b["items"])[:400]
+            (b.get("text", "")[:400] if b["type"] not in ("list", "image") else (" ".join(b.get("items", []))[:400] if b["type"] == "list" else f"[Image: {b.get('alt', '')}]"))
             for b in s["blocks"][:6]
         )
         for s in article["sections"]
