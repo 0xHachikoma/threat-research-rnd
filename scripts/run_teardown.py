@@ -363,6 +363,104 @@ def _guess_code_lang(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _clean_article_title(raw_title: str) -> str:
+    """Strip noisy blog site suffixes like ' | Wiz Blog' or ' · Embrace The Red'."""
+    t = re.sub(r"\s+", " ", (raw_title or "").strip())
+    # Strip trailing " | Site", " · Site", " - Site", " — Site"
+    t = re.sub(r"\s+(?:\||·|—|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$", "", t).strip()
+    return t or raw_title.strip()
+
+
+def _extract_pre_lang(pre_el: Tag, code_txt: str) -> str:
+    """Prefer explicit HTML class language (e.g. language-json, hljs sql) before guessing."""
+    classes: List[str] = []
+    if pre_el.get("class"):
+        classes.extend(pre_el.get("class"))
+    code_el = pre_el.find("code")
+    if code_el and code_el.get("class"):
+        classes.extend(code_el.get("class"))
+    for cls in classes:
+        c = str(cls).lower()
+        if c.startswith("language-"):
+            lang = c.split("language-", 1)[1].strip()
+            if lang and lang not in ("plaintext", "none"):
+                return lang
+        if c.startswith("lang-"):
+            lang = c.split("lang-", 1)[1].strip()
+            if lang and lang not in ("plaintext", "none"):
+                return lang
+    skip = {"hljs", "highlight", "sourcecode", "code", "pre", "wrap", "nohighlight", "copy"}
+    for cls in classes:
+        c = str(cls).lower().strip()
+        if re.fullmatch(r"[a-z0-9_+#-]{2,16}", c) and c not in skip:
+            return c
+    return _guess_code_lang(code_txt)
+
+
+def _inline_html_to_md(el: Tag) -> str:
+    """Convert inline HTML tags (<code>, <strong>, <em>, <a>) to clean Markdown without extra spaces."""
+    parts: List[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, str):
+            parts.append(node)
+            return
+        if not isinstance(node, Tag):
+            return
+        name = node.name.lower()
+        if name in ("script", "style", "noscript"):
+            return
+        if name == "br":
+            parts.append(" ")
+            return
+        if name == "img":
+            return
+        if name == "code":
+            inner = node.get_text("", strip=False)
+            if inner:
+                if "`" in inner:
+                    parts.append(f"`` {inner} ``")
+                else:
+                    parts.append(f"`{inner}`")
+            return
+        if name in ("strong", "b"):
+            inner = node.get_text("", strip=True)
+            if inner:
+                parts.append(f"**{inner}**")
+            return
+        if name in ("em", "i"):
+            inner = node.get_text("", strip=True)
+            if inner:
+                parts.append(f"*{inner}*")
+            return
+        if name == "a":
+            href = (node.get("href") or "").strip()
+            inner = node.get_text("", strip=True)
+            if inner and href.startswith(("http://", "https://")):
+                parts.append(f"[{inner}]({href})")
+            elif inner:
+                parts.append(inner)
+            return
+        for child in node.children:
+            walk(child)
+
+    walk(el)
+    txt = "".join(parts)
+    txt = re.sub(r"[ \t\r\n]+", " ", txt).strip()
+    # Fix stray space before punctuation introduced by inline tags
+    txt = re.sub(r"\s+([,.;:!?])", r"\1", txt)
+    txt = re.sub(r"\(\s+", "(", txt)
+    txt = re.sub(r"\s+\)", ")", txt)
+    return txt
+
+
+def _de_em_dash(text: str) -> str:
+    """Replace em dashes in AI-generated text only (never used on verbatim source prose)."""
+    t = re.sub(r"\s*—\s*", ": ", text)
+    t = re.sub(r":\s*:", ":", t)
+    return t
+
+
 def extract_page_title(soup: BeautifulSoup, fallback_url: str) -> str:
     og = soup.find("meta", attrs={"property": "og:title"})
     if og and og.get("content"):
@@ -749,23 +847,23 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                 current["blocks"].append(
                     {
                         "type": "code",
-                        "lang": _guess_code_lang(code_txt),
+                        "lang": _extract_pre_lang(el, code_txt),
                         "text": code_txt,
                     }
                 )
         elif el.name in ("ul", "ol"):
-            items = [li.get_text(" ", strip=True) for li in el.find_all("li", recursive=False)]
+            items = [_inline_html_to_md(li) for li in el.find_all("li", recursive=False)]
             items = [i for i in items if i]
             if items:
                 current["blocks"].append({"type": "list", "items": items})
         elif el.name == "blockquote":
-            txt = el.get_text(" ", strip=True)
+            txt = _inline_html_to_md(el)
             if txt:
                 current["blocks"].append({"type": "quote", "text": txt})
         elif el.name == "table":
             rows: List[List[str]] = []
             for tr in el.find_all("tr"):
-                cells = [c.get_text(" ", strip=True).replace("|", "\\|") for c in tr.find_all(["th", "td"], recursive=False)]
+                cells = [_inline_html_to_md(c).replace("|", "\\|") for c in tr.find_all(["th", "td"], recursive=False)]
                 if cells and any(cells):
                     rows.append(cells)
             if rows:
@@ -794,7 +892,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                 abs_src = urljoin(url, raw_src) if raw_src else ""
                 if _is_content_image(abs_src, alt_txt):
                     current["blocks"].append({"type": "image", "src": abs_src, "alt": alt_txt or "Figure"})
-            txt = el.get_text(" ", strip=True)
+            txt = _inline_html_to_md(el)
             if txt and len(txt) > 1:
                 current["blocks"].append({"type": "prose", "text": txt})
 
@@ -1370,27 +1468,22 @@ def assemble_markdown(
     total_qa = sum(len(v) for v in qa_history.values())
     status_label = "Cleared" if remaining_questions == 0 else f"{remaining_questions} open after {gap_rounds_run} rounds"
 
-    badge = (
-        f"> **Pipeline v7 (Verbatim + Beginner-Reader Loop)** · "
-        f"**Sections preserved:** `{len(article['sections'])}/{len(article['sections'])}` (`100%`) · "
-        f"**Verified docs:** `{len(verified_docs)}` · "
-        f"**Beginner Q&As resolved:** `{total_qa}` ({status_label})"
-    )
-
-    byline_parts = [article["title"]]
-    if article["author"]:
-        byline_parts.append(article["author"])
-    if article["pub_date"]:
-        byline_parts.append(article["pub_date"])
-    anchor_line = f"* **Primary Source:** {' — '.join(byline_parts)} — [Original Article]({article['url']})"
+    clean_title = _clean_article_title(article["title"])
+    domain = urlparse(article["url"]).netloc.replace("www.", "")
+    eyebrow_parts = [domain]
+    if article.get("author"):
+        eyebrow_parts.append(article["author"])
+    if article.get("pub_date"):
+        eyebrow_parts.append(article["pub_date"])
+    eyebrow_parts.append(f"{len(verified_docs)} docs")
+    eyebrow_parts.append(f"{len(article['sections'])} sections")
+    eyebrow_line = f"**{' · '.join(eyebrow_parts)}** · [Read original ↗]({article['url']})"
 
     out: List[str] = [
-        badge,
-        f"# Teardown: {article['title']}",
-        anchor_line,
-        companion["intro_md"].strip(),
+        eyebrow_line,
+        f"# {clean_title}",
+        _de_em_dash(companion["intro_md"].strip()),
         "---",
-        "## 1. Full Original Article (Annotated Verbatim)",
     ]
 
     for sec in article["sections"]:
@@ -1398,24 +1491,24 @@ def assemble_markdown(
         note = annotations.get(sec["id"], "").strip()
         block = [sec_md]
         if note:
-            quoted_note = "\n".join(f"> {ln}" if ln.strip() else ">" for ln in note.splitlines())
+            quoted_note = "\n".join(f"> {_de_em_dash(ln)}" if ln.strip() else ">" for ln in note.splitlines())
             block.append(f"> **Analyst Notes (Under the Hood):**\n>\n{quoted_note}")
         qas = qa_history.get(sec["id"], [])
         if qas:
             qa_lines = ["> **Reader Clarifications:**", ">"]
             for qa in qas:
-                qa_lines.append(f"> * **Q:** {qa['question']}")
-                qa_lines.append(f">   **A:** {qa['answer']}")
+                qa_lines.append(f"> * **Q:** {_de_em_dash(qa['question'])}")
+                qa_lines.append(f">   **A:** {_de_em_dash(qa['answer'])}")
             block.append("\n".join(qa_lines))
         out.append("\n\n".join(block))
 
     out.append("---")
-    out.append(companion["closing_md"].strip())
+    out.append(_de_em_dash(companion["closing_md"].strip()))
 
     if verified_docs:
         src_lines = ["---", "## 4. Verified Sources & Further Reading"]
         for d in verified_docs:
-            src_lines.append(f"- **{d['concept']}** — [{d['title']}]({d['url']})")
+            src_lines.append(f"- **{d['concept']}**: [{d['title']}]({d['url']})")
         out.append("\n".join(src_lines))
 
     return "\n\n".join(p for p in out if p.strip()) + "\n"
@@ -1630,7 +1723,7 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
         return
     prune_readme_index()
     txt = README_FILE.read_text(encoding="utf-8")
-    entry = f"- [ ] **{date_str}** — [{title}]({rel_path}) · {meta}"
+    entry = f"- [ ] **{date_str}** · [{_clean_article_title(title)}]({rel_path}) · {meta}"
     if rel_path in txt:
         return
     marker = "<!-- TEARDOWN_INDEX -->"

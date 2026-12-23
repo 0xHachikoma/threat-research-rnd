@@ -351,8 +351,8 @@
       font-family: var(--font-sans);
       font-size: clamp(24px, 4vw, 31px);
       font-weight: 700;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
+      letter-spacing: -0.028em;
+      line-height: 1.18;
       color: var(--ink);
       margin-bottom: 14px;
     }
@@ -398,42 +398,79 @@
       font-family: var(--font-sans);
       font-size: 13.8px;
     }
+    .article-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.03em;
+      text-transform: lowercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .article-eyebrow a { color: var(--teal); text-decoration: none; border-bottom: 0; }
+    .article-eyebrow a:hover { text-decoration: underline; }
     .prose code {
       font-family: var(--font-mono);
       font-size: 0.85em;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      padding: 1px 5px;
-      border-radius: 4px;
+      background: rgba(128, 128, 128, 0.12);
+      border: 0;
+      padding: 2px 5px;
+      border-radius: 5px;
       color: var(--ink);
     }
-    .code-wrap { position: relative; margin: 18px 0; }
+    .code-wrap { position: relative; margin: 20px 0; }
     .prose pre {
       background: var(--code-bg);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
+      border-radius: 10px;
+      padding: 32px 16px 14px;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       margin: 0;
     }
-    .prose pre code { background: transparent; border: 0; padding: 0; font-size: 12.5px; line-height: 1.6; white-space: pre; }
+    .prose pre code { background: transparent; border: 0; padding: 0; font-size: 12.5px; line-height: 1.65; white-space: pre; }
+    .code-lang {
+      position: absolute;
+      top: 9px; left: 14px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      opacity: 0.78;
+      pointer-events: none;
+    }
     .copy-btn {
       position: absolute;
-      top: 8px; right: 8px;
+      top: 7px; right: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--muted);
       font-family: var(--font-mono);
       font-size: 10.5px;
-      padding: 3px 8px;
-      border-radius: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
       cursor: pointer;
-      opacity: 0;
+      opacity: 0.72;
       transition: all 0.14s ease;
     }
     .code-wrap:hover .copy-btn, .copy-btn:focus { opacity: 1; }
     .copy-btn:hover { color: var(--ink); border-color: var(--muted); }
+    /* Lightweight theme-adaptive syntax colors (Apple/Google muted palette) */
+    .tk-str { color: #16a34a; }
+    .tk-key { color: #2563eb; }
+    .tk-num { color: #d97706; }
+    .tk-kw  { color: #7c3aed; font-weight: 500; }
+    .tk-com { color: var(--muted); font-style: italic; opacity: 0.85; }
+    .tk-var { color: #db2777; }
+    html[data-theme="dark"] .tk-str, html[data-theme="terminal"] .tk-str { color: #86efac; }
+    html[data-theme="dark"] .tk-key, html[data-theme="terminal"] .tk-key { color: #93c5fd; }
+    html[data-theme="dark"] .tk-num, html[data-theme="terminal"] .tk-num { color: #fcd34d; }
+    html[data-theme="dark"] .tk-kw,  html[data-theme="terminal"] .tk-kw  { color: #c4b5fd; }
+    html[data-theme="dark"] .tk-var, html[data-theme="terminal"] .tk-var { color: #f9a8d4; }
 
     .prose img {
       max-width: 100%;
@@ -1004,7 +1041,7 @@
     const section = idx !== -1 ? md.slice(idx + marker.length) : md;
     const entries = [];
     for (const line of section.split("\n")) {
-      const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–-]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
+      const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–\-·]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
       if (!m) continue;
       const [, dateV6, dateV7, title, path, rest] = m;
       const minsMatch = rest.match(/~(\d+\s*min)/i);
@@ -1069,18 +1106,37 @@
   }
 
   // Extract structured artifacts from rendered article text (pure client-side)
-  function extractArtifacts(text) {
-    const uniq = (arr) => [...new Set(arr.map(x => x.trim()).filter(Boolean))].slice(0, 25);
+  function extractArtifacts(text, rootEl) {
+    const clean = (x) => String(x || "").trim().replace(/[.,;:]+$/, "");
+    const uniq = (arr) => [...new Set(arr.map(clean).filter(Boolean))].slice(0, 25);
     const eventIds = uniq([...text.matchAll(/\bEvent\s*(?:ID)?\s*[:#]?\s*(\d{3,4})\b/gi)].map(m => `Event ID ${m[1]}`));
     const cves = uniq(text.match(/\bCVE-\d{4}-\d{4,7}\b/gi) || []);
-    const processes = uniq(text.match(/\b[a-z0-9_.-]+\.(?:exe|dll|sys|ps1|bat|cmd|vbs|sh|plist|dylib|jsp)\b/gi) || []);
+    const processes = uniq(text.match(/(?<![A-Za-z0-9_-])\.?[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.(?:exe|dll|sys|ps1|bat|cmd|vbs|sh|py|js|jsp|plist|dylib|so|json|ini|yaml|yml|toml|xml|cfg|conf)\b/gi) || []);
     const paths = uniq([
-      ...(text.match(/[A-Za-z]:\\(?:[^\s"'`<>|]+\\)*[^\s"'`<>|]+/g) || []),
-      ...(text.match(/(?:\/(?:tmp|etc|var|opt|Users|Library|home|bin|usr)[^\s"'`<>|)]{2,})/g) || []),
+      ...(text.match(/[A-Za-z]:\\(?:(?:<[^>\s]+>|[^\s"'`|,;)])+\\)*(?:<[^>\s]+>|[^\s"'`|,;)])+/g) || []),
+      ...(text.match(/(?:~\/|\/(?:tmp|etc|var|opt|Users|Library|home|bin|usr)\/)(?:<[^>\s]+>|[^\s"'`|,;)])+/g) || []),
     ]);
     const hashes = uniq(text.match(/\b(?:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{32})\b/gi) || []);
     const ips = uniq(text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || []);
-    return { "Event IDs": eventIds, "CVEs": cves, "Processes / Files": processes, "Paths": paths, "Hashes": hashes, "IPs": ips };
+    const already = new Set([...eventIds, ...cves, ...processes, ...paths, ...hashes, ...ips].map(x => x.toLowerCase()));
+    const codeIds = [];
+    if (rootEl) {
+      rootEl.querySelectorAll("p code, li code, td code").forEach(el => {
+        const v = clean(el.textContent || "");
+        if (v.length >= 3 && v.length <= 48 && !/\s/.test(v) && !already.has(v.toLowerCase()) && !/^\d+$/.test(v)) {
+          codeIds.push(v);
+        }
+      });
+    }
+    return {
+      "Event IDs": eventIds,
+      "CVEs": cves,
+      "Processes / Files": processes,
+      "Paths": paths,
+      "Identifiers / Keys": uniq(codeIds),
+      "Hashes": hashes,
+      "IPs": ips,
+    };
   }
 
   // Cross-article "Déjà Vu" Pattern Memory in localStorage
@@ -1226,6 +1282,47 @@
       `;
 
       const articleEl = document.getElementById("articleBody");
+
+      // Upgrade legacy markdown headers cleanly into Apple/Google editorial eyebrow + title
+      const h1El = articleEl.querySelector("h1");
+      if (h1El) {
+        let t = (h1El.textContent || "").trim();
+        t = t.replace(/^Teardown:\s*/i, "");
+        t = t.replace(/\s+(?:\||·|—|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$/, "").trim();
+        h1El.textContent = t;
+      }
+      // Convert legacy "* Primary Source: ... — Original Article" list into a clean eyebrow link
+      articleEl.querySelectorAll(":scope > ul").forEach(ul => {
+        const li = ul.querySelector("li");
+        const txt = (li?.textContent || "").trim();
+        if (ul.children.length === 1 && /^Primary Source:/i.test(txt)) {
+          const a = li.querySelector("a[href]");
+          const eyebrow = document.createElement("div");
+          eyebrow.className = "article-eyebrow";
+          let host = "";
+          if (a) {
+            try { host = new URL(a.href).hostname.replace(/^www\./, ""); } catch {}
+          }
+          eyebrow.innerHTML = `${host ? `<span>${escapeHtml(host)}</span> · ` : ""}${a ? `<a href="${escapeHtml(a.href)}" target="_blank" rel="noopener">Read original ↗</a>` : ""}`;
+          ul.replaceWith(eyebrow);
+        }
+      });
+      // Remove legacy "1. Full Original Article (Annotated Verbatim)" section header
+      articleEl.querySelectorAll("h2").forEach(h => {
+        if (/^1\.\s*Full Original Article/i.test((h.textContent || "").trim())) {
+          h.remove();
+        }
+      });
+      // Strip stray em dashes in generated metadata/callout blocks (never touches verbatim <p>/<li>/<pre>)
+      articleEl.querySelectorAll("blockquote, .article-eyebrow").forEach(el => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = walker.nextNode())) {
+          if (n.nodeValue && n.nodeValue.includes("—")) {
+            n.nodeValue = n.nodeValue.replace(/\s*—\s*/g, ": ");
+          }
+        }
+      });
       const h1 = articleEl.querySelector("h1");
       currentTitle = h1 ? h1.textContent.trim() : path;
       const srcLink = [...articleEl.querySelectorAll("a")].find(a => /original article/i.test(a.textContent || ""));
@@ -1242,12 +1339,52 @@
         });
       });
 
-      // Add hover Copy pill to every code block
+      // Pure client-side syntax highlighter + language badge
+      function highlightCodeBlock(codeEl) {
+        const cls = codeEl.className || "";
+        const m = cls.match(/language-([a-z0-9_+#-]+)/i);
+let lang = m ? m[1].toLowerCase() : "";
+        const raw = codeEl.textContent || "";
+        if (!lang) {
+          if (/^\s*[{\[][\s\S]*"[^"]+"\s*:/.test(raw)) lang = "json";
+          else if (/\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE)\b/i.test(raw)) lang = "sql";
+          else if (/\b(powershell|Invoke-|Get-|Set-|\$env:)\b/i.test(raw)) lang = "powershell";
+          else if (/\b(def |import |from .+ import |print\()/.test(raw)) lang = "python";
+          else if (/^\s*(#!\/bin\/(?:ba)?sh|sudo |curl |chmod |export )/m.test(raw)) lang = "bash";
+          else if (/"[^"]+"\s*:/.test(raw)) lang = "snippet";
+        }
+        const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        let html = esc(raw);
+        // Protect strings & comments via single-pass regex
+        const tokenRe = /(#[^\n]*|\/\/[^\n]*|--[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\$[A-Za-z_][A-Za-z0-9_]*)|\b(true|false|null|none|return|def|class|function|if|else|elif|for|while|import|from|select|where|and|or|in|let|const|var|try|catch|powershell|cmd|curl|sudo|chmod)\b|\b(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b/gi;
+        html = html.replace(tokenRe, (full, com, str, vari, kw, num) => {
+          if (com) return `<span class="tk-com">${com}</span>`;
+          if (str) return `<span class="tk-str">${str}</span>`;
+          if (vari) return `<span class="tk-var">${vari}</span>`;
+          if (kw) return `<span class="tk-kw">${kw}</span>`;
+          if (num) return `<span class="tk-num">${num}</span>`;
+          return full;
+        });
+        // Highlight JSON-like keys: "key":
+        html = html.replace(/<span class="tk-str">("[^"\n]{1,64}")<\/span>(\s*:)/g, `<span class="tk-key">$1</span>$2`);
+        codeEl.innerHTML = html;
+        return lang;
+      }
+
+      // Add language pill, syntax highlighting, and Copy button to every code block
       articleEl.querySelectorAll("pre").forEach(pre => {
         const wrap = document.createElement("div");
         wrap.className = "code-wrap";
         pre.parentNode.insertBefore(wrap, pre);
         wrap.appendChild(pre);
+        const codeEl = pre.querySelector("code");
+        const lang = codeEl ? highlightCodeBlock(codeEl) : "";
+        if (lang) {
+          const badge = document.createElement("span");
+          badge.className = "code-lang";
+          badge.textContent = lang;
+          wrap.appendChild(badge);
+        }
         const btn = document.createElement("button");
         btn.className = "copy-btn";
         btn.type = "button";
@@ -1298,7 +1435,7 @@
       }));
 
       // Extract Artifacts + Check Déjà Vu cross-article patterns
-      currentArtifacts = extractArtifacts(articleEl.innerText || "");
+      currentArtifacts = extractArtifacts(articleEl.innerText || "", articleEl);
       renderArtifactsDrawer();
       renderPinsDrawer();
       const hits = updateAndCheckDejaVu(path, currentTitle, currentArtifacts);
