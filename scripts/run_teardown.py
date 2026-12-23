@@ -299,15 +299,42 @@ def find_unverified_urls(md: str, allowed_urls: Set[str]) -> List[str]:
 
 
 def strip_unverified_links(md: str, allowed_urls: Set[str]) -> str:
-    """Safely unwraps any hallucinated Markdown link to plain text while keeping valid ones."""
-    def _repl(m: re.Match[str]) -> str:
-        label, url = m.group(1), m.group(2)
-        norm = url.rstrip("/.,;")
-        if norm in allowed_urls or any(norm.startswith(a) for a in allowed_urls if len(a) > 20):
-            return m.group(0)
-        return label
-
-    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", _repl, md)
+    """Safely unwraps any hallucinated Markdown link to plain text while keeping valid ones.
+    Supports balanced parentheses inside URLs (e.g. Microsoft Learn ms366723(v=vs.140)).
+    """
+    out: List[str] = []
+    i = 0
+    n = len(md)
+    while i < n:
+        if md[i] == "[":
+            close_br = md.find("]", i + 1)
+            if close_br != -1 and close_br + 1 < n and md[close_br + 1] == "(":
+                url_start = close_br + 2
+                if md.startswith(("http://", "https://"), url_start):
+                    depth = 1
+                    j = url_start
+                    while j < n and depth > 0:
+                        ch = md[j]
+                        if ch == "(":
+                            depth += 1
+                        elif ch == ")":
+                            depth -= 1
+                        elif ch.isspace():
+                            break
+                        j += 1
+                    if depth == 0:
+                        label = md[i + 1 : close_br]
+                        url = md[url_start : j - 1]
+                        norm = url.rstrip("/.,;")
+                        if norm in allowed_urls or any(norm.startswith(a) for a in allowed_urls if len(a) > 20):
+                            out.append(md[i : j])
+                        else:
+                            out.append(label)
+                        i = j
+                        continue
+        out.append(md[i])
+        i += 1
+    return "".join(out)
 
 
 def _strip_line_number_gutter(code_txt: str) -> str:
@@ -353,6 +380,8 @@ def _guess_code_lang(text: str) -> str:
         return "python"
     if text.strip().startswith("<?xml") or "<plist" in low:
         return "xml"
+    if re.search(r"(?m)^\s*(?:private\s+|global\s+)?rule\s+\w+\s*(?::|\{)", text) and "condition:" in text:
+        return "yara"
     if text.strip().startswith(("{", "[")) and ":" in text:
         return "json"
     return "text"
@@ -389,10 +418,17 @@ def _extract_pre_lang(pre_el: Tag, code_txt: str) -> str:
             lang = c.split("lang-", 1)[1].strip()
             if lang and lang not in ("plaintext", "none"):
                 return lang
-    skip = {"hljs", "highlight", "sourcecode", "code", "pre", "wrap", "nohighlight", "copy"}
+    skip = {"hljs", "highlight", "shiki", "chroma", "prism", "prism-code", "syntax", "sourcecode", "source-code", "code", "pre", "wrap", "nohighlight", "copy", "line-numbers", "language-text"}
+    known_langs = {
+        "python", "py", "bash", "sh", "shell", "zsh", "powershell", "ps1", "cmd", "bat",
+        "json", "yaml", "yml", "toml", "xml", "html", "css", "js", "javascript", "ts",
+        "typescript", "sql", "rust", "rs", "go", "golang", "c", "cpp", "csharp", "cs",
+        "java", "kotlin", "swift", "ruby", "rb", "php", "perl", "yara", "sigma", "http",
+        "ini", "diff", "markdown", "md", "text", "vb", "vbnet", "asm", "nasm", "reg",
+    }
     for cls in classes:
         c = str(cls).lower().strip()
-        if re.fullmatch(r"[a-z0-9_+#-]{2,16}", c) and c not in skip:
+        if c in known_langs and c not in skip:
             return c
     return _guess_code_lang(code_txt)
 
@@ -484,12 +520,50 @@ def extract_page_title(soup: BeautifulSoup, fallback_url: str) -> str:
     return urlparse(fallback_url).path.strip("/").split("/")[-1] or "Untitled Report"
 
 
+def _score_content_node(node: Tag) -> float:
+    """Universal article-body scorer: favors real prose & code density over link-heavy chrome."""
+    text = node.get_text(" ", strip=True)
+    if len(text) < 250:
+        return 0.0
+    p_chars = sum(len(p.get_text(" ", strip=True)) for p in node.find_all("p"))
+    pre_chars = sum(len(pre.get_text(" ", strip=True)) for pre in node.find_all("pre"))
+    li_count = len(node.find_all("li"))
+    a_chars = sum(len(a.get_text(" ", strip=True)) for a in node.find_all("a"))
+    link_density = a_chars / max(1, len(text))
+    # Penalize navigation/footer containers dominated by links
+    penalty = 0.15 if link_density > 0.45 else (0.5 if link_density > 0.30 else 1.0)
+    # Mild penalty if a huge wrapper holds almost no <p> tags
+    if p_chars == 0 and pre_chars == 0 and li_count > 10:
+        penalty *= 0.25
+    return (p_chars * 1.2 + pre_chars * 1.5 + min(len(text), 20000) * 0.2) * penalty
+
+
 def _find_main_container(soup: BeautifulSoup) -> Tag:
-    for selector in ("article", "main", ".post-content", ".article-content", ".entry-content", ".blog-post", ".content"):
-        node = soup.select_one(selector)
-        if node and len(node.get_text(" ", strip=True)) > 400:
-            return node
-    return soup.body or soup
+    """Pick the highest-scoring article body container across all matching candidates."""
+    selectors = (
+        "article, main, [role='main'], .post-content, .article-content, "
+        ".entry-content, .blog-post, .prose, .content"
+    )
+    candidates = soup.select(selectors)
+    best_node: Optional[Tag] = None
+    best_score = 0.0
+    for node in candidates:
+        sc = _score_content_node(node)
+        if sc > best_score:
+            best_score = sc
+            best_node = node
+    if best_node is not None and best_score >= 250:
+        return best_node
+    # Fallback: scan top-level content divs/sections when semantic tags are missing
+    for node in soup.find_all(["section", "div"]):
+        cls_id = " ".join((node.get("class") or []) + [str(node.get("id") or "")]).lower()
+        if any(bad in cls_id for bad in ("footer", "header", "navbar", "sidebar", "comment", "cookie", "modal")):
+            continue
+        sc = _score_content_node(node)
+        if sc > best_score:
+            best_score = sc
+            best_node = node
+    return best_node if (best_node is not None and best_score >= 250) else (soup.body or soup)
 
 
 def _slice_article_with_llm(raw_md: str, client: Optional[genai.Client]) -> Tuple[str, str]:
@@ -535,12 +609,25 @@ Numbered page Markdown:
         title = str(parsed.get("title") or "").strip()
         if 1 <= start_ln <= end_ln <= len(lines):
             sliced = "\n".join(lines[start_ln - 1 : end_ln])
-            if len(sliced.split()) >= 80:
+            sliced_lines = [ln.strip() for ln in sliced.splitlines() if ln.strip()]
+            link_bullet_lines = sum(
+                1 for ln in sliced_lines
+                if re.match(r"^[-*+]\s+\[[^\]]+\]\(https?://", ln)
+            )
+            link_bullet_ratio = link_bullet_lines / max(1, len(sliced_lines))
+            raw_words = len(raw_md.split())
+            sliced_words = len(sliced.split())
+            # Reject obvious footer/nav slices (mostly link lists or tiny fragment of a big page)
+            if sliced_words >= 80 and link_bullet_ratio < 0.55 and not (raw_words > 1200 and sliced_words < 180):
                 print(
                     f"[Stage 0] Dynamic boundary slice: kept lines {start_ln}-{end_ln} of {len(lines)} "
-                    f"(title={title!r})"
+                    f"(title={title!r}, link_bullet_ratio={link_bullet_ratio:.2f})"
                 )
                 return title, sliced
+            print(
+                f"[Stage 0] Rejected suspicious slice lines {start_ln}-{end_ln} "
+                f"(words={sliced_words}/{raw_words}, link_bullet_ratio={link_bullet_ratio:.2f}); keeping full text."
+            )
     except Exception as exc:
         print(f"[Stage 0] Dynamic boundary slice skipped ({exc}); using full extracted Markdown.")
     return "", raw_md
@@ -576,13 +663,42 @@ def extract_hero_image(soup: BeautifulSoup, page_url: str) -> Optional[str]:
     return None
 
 
+def _normalize_img_url(src: str) -> str:
+    """Unwrap Next.js / proxy image wrappers (/_next/image?url=...) and strip volatile sizing params."""
+    from urllib.parse import parse_qs, unquote
+    s = (src or "").strip()
+    if not s:
+        return ""
+    try:
+        parsed = urlparse(s)
+        qs = parse_qs(parsed.query)
+        if ("/_next/image" in parsed.path or "/_image" in parsed.path) and "url" in qs and qs["url"]:
+            inner = unquote(qs["url"][0])
+            if inner.startswith(("http://", "https://")):
+                s = inner
+    except Exception:
+        pass
+    return s
+
+
+def _img_dedup_key(src: str) -> str:
+    norm = _normalize_img_url(src)
+    return norm.split("?")[0].rstrip("/").lower()
+
+
 def _is_content_image(src: str, alt: str = "") -> bool:
     s = (src or "").strip().lower()
     if not s or s.startswith("data:") or s.endswith(".svg"):
         return False
-    if any(tok in s for tok in ("pixel", "1x1", "spacer", "avatar", "favicon", "gravatar", "badge", "sprite", "doubleclick", "tracking")):
+    if any(tok in s for tok in ("pixel", "1x1", "spacer", "avatar", "favicon", "gravatar", "badge", "sprite", "doubleclick", "tracking", "author", "profile")):
         return False
-    if re.search(r"\b(logo|icon)\b", (alt or "").lower()):
+    # Skip tiny proxy-resized thumbnails / avatars (e.g. w=56, w=64, w=40)
+    from urllib.parse import unquote
+    dec = unquote(s)
+    m_w = re.search(r"[?&](?:w|width)=(\d+)", dec)
+    if m_w and int(m_w.group(1)) <= 96:
+        return False
+    if re.search(r"\b(logo|icon|avatar|headshot)\b", (alt or "").lower()):
         return False
     return s.startswith("http://") or s.startswith("https://") or s.startswith("/")
 
@@ -965,18 +1081,30 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
 
     _flush_current()
 
+    # Universal image URL unwrapping & deduplication across all sections
+    seen_img_keys: Set[str] = set()
+    for s in sections:
+        deduped_blocks: List[Dict[str, Any]] = []
+        for b in s.get("blocks", []):
+            if b.get("type") == "image":
+                raw_u = b.get("src", "")
+                norm_u = _normalize_img_url(raw_u)
+                key = _img_dedup_key(norm_u)
+                if not key or key in seen_img_keys or not _is_content_image(raw_u, b.get("alt", "")):
+                    continue
+                seen_img_keys.add(key)
+                b = {**b, "src": norm_u}
+            deduped_blocks.append(b)
+        s["blocks"] = deduped_blocks
+
     # Attach universal hero/cover image (og:image / twitter:image / JSON-LD) if not already in body
     hero_src = extract_hero_image(soup, url)
     if hero_src and sections:
-        existing_srcs = {
-            b.get("src", "")
-            for s in sections
-            for b in s.get("blocks", [])
-            if b.get("type") == "image"
-        }
-        hero_base = hero_src.split("?")[0]
-        if not any(s.split("?")[0] == hero_base for s in existing_srcs):
-            sections[0]["blocks"].insert(0, {"type": "image", "src": hero_src, "alt": _clean_article_title(title)})
+        hero_norm = _normalize_img_url(hero_src)
+        hero_key = _img_dedup_key(hero_norm)
+        if hero_key and hero_key not in seen_img_keys:
+            sections[0]["blocks"].insert(0, {"type": "image", "src": hero_norm, "alt": _clean_article_title(title)})
+            seen_img_keys.add(hero_key)
 
     # Compute total prose words & code blocks for logging
     prose_words = 0
@@ -1093,11 +1221,20 @@ def search_verified_doc(
     candidates = res.get("results", []) if isinstance(res, dict) else []
     article_host = urlparse(article_url).netloc.lower()
 
-    # Prefer trusted official docs domains first
+    def _locale_penalty(u: str) -> int:
+        low_u = u.lower()
+        if "learn.microsoft.com/" in low_u:
+            return 0 if "/en-us/" in low_u else 2
+        if re.search(r"docs\.python\.org/release/(?:2\.|3\.[0-8]\b)", low_u):
+            return 2
+        return 0
+
+    # Prefer trusted official docs domains & English/current doc versions first
     ranked = sorted(
         candidates,
         key=lambda r: (
             0 if _is_preferred_domain(r.get("url", "")) else 1,
+            _locale_penalty(r.get("url", "")),
             1 if urlparse(r.get("url", "")).netloc.lower() == article_host else 0,
         ),
     )
@@ -1230,6 +1367,24 @@ def _try_run_safe_stdlib_lab(lab_text: str) -> Optional[str]:
     return None
 
 
+def _sanitize_analyst_note(note: str) -> str:
+    """Strip duplicate Analyst Notes headers and unwrap backticked Markdown links."""
+    cleaned = _strip_stray_cjk(note).strip()
+    if re.search(r"\bSKIP_(?:NOTES|WALKTHROUGH)\b", cleaned):
+        return ""
+    # Strip redundant leading "Analyst Notes" headers inside the blockquote
+    cleaned = re.sub(
+        r"^(?:(?:#+\s*)?(?:\*\*)?analyst\s+notes(?:\s*\([^)]*\))?:?(?:\*\*)?\s*\n+)+",
+        "",
+        cleaned,
+        flags=re.I,
+    ).strip()
+    cleaned = re.sub(r"^(?:here(?:'s| is)|below is)[^:\n]{0,90}:\s*", "", cleaned, flags=re.I).strip()
+    # Unwrap accidental backticks around Markdown links: `[title](https://...)` -> [title](https://...)
+    cleaned = re.sub(r"`(\[[^\]]+\]\(https?://[^\s]+\))`", r"\1", cleaned)
+    return cleaned
+
+
 def agent_2_annotate_section(
     client: genai.Client,
     section: Dict[str, Any],
@@ -1237,6 +1392,7 @@ def agent_2_annotate_section(
     allowed_urls: Set[str],
     article_title: str,
     global_spine: str = "",
+    already_explained: Optional[List[str]] = None,
 ) -> str:
     sec_md = render_section_verbatim(section)
     docs_json = json.dumps(verified_docs, indent=2)
@@ -1261,7 +1417,20 @@ VOICE RULES:
 - Cite `[Exact Title](Exact URL)` ONLY from Verified Concept Docs JSON below, and ONLY when discussing that doc's exact `concept`. NEVER invent URLs.
 - Keep it tight and dense (usually 3–6 sharp bullets, 80–260 words max).
 
-Global Article Outline (do not repeat concepts already explained in earlier sections):
+5 ANALYST LENSES (pick ONLY the 1–3 that reveal genuinely NEW insight on THIS section):
+1. **Layer mismatch:** When a control checks one layer (e.g., CI workflow identity, UI string, patch) while the bypass happens at another (e.g., commit safety, filesystem normalization, persistent key).
+2. **Implicit assumption / prerequisite:** Hidden OS, runtime, permission, or protocol condition that made this work.
+3. **Mutable vs. invariant:** What attackers can change trivially vs. what's expensive/durable to detect (and what "zero network/log hits" does NOT prove).
+4. **Cross-OS / cross-domain transfer:** Where this exact primitive reappears in cloud, containers, macOS, or SaaS.
+5. **Human artifact / failure mode:** Bugs, leftovers, docstrings, or operational mistakes that expose tradecraft or break naive IOCs.
+
+DO NOT start your output with "Analyst Notes" or any heading.
+DO NOT wrap Markdown links in backticks.
+
+Already Explained in Earlier Sections (STRICTLY DO NOT repeat these concepts; add only NEW insights or output SKIP_NOTES):
+{chr(10).join("- " + x for x in (already_explained or [])) or "(none yet)"}
+
+Global Article Outline:
 {global_spine}
 
 Verified Concept Docs JSON:
@@ -1275,11 +1444,7 @@ Original Section (already shown verbatim above your notes):
     if bad:
         print(f"[Stage 2] Stripped {len(bad)} unverified URL(s) in section '{section['id']}': {bad}")
         note = strip_unverified_links(note, allowed_urls)
-    cleaned = _strip_stray_cjk(note).strip()
-    if re.search(r"\bSKIP_(?:NOTES|WALKTHROUGH)\b", cleaned):
-        return ""
-    cleaned = re.sub(r"^(?:here(?:'s| is)|below is)[^:\n]{0,90}:\s*", "", cleaned, flags=re.I).strip()
-    return cleaned
+    return _sanitize_analyst_note(note)
 
 
 # ---------------------------------------------------------------------------
@@ -1678,10 +1843,21 @@ def stage_0_5_depth_gate(client: genai.Client, article: Dict[str, Any]) -> Tuple
         preview_parts.append(f"## {sec.get('heading', '')}")
         for blk in sec.get("blocks", []):
             if blk.get("type") in ("prose", "list", "table"):
-                preview_parts.append(str(blk.get("text", ""))[:500])
+                preview_parts.append(str(blk.get("text", ""))[:600])
             elif blk.get("type") == "code":
                 preview_parts.append("[CODE BLOCK]")
-    preview = "\n".join(preview_parts)[:4500]
+    full_preview = "\n".join(preview_parts)
+    if len(full_preview) > 5000:
+        mid_start = max(0, (len(full_preview) // 2) - 1000)
+        preview = (
+            full_preview[:1500]
+            + "\n... [middle excerpt] ...\n"
+            + full_preview[mid_start : mid_start + 2000]
+            + "\n... [tail excerpt] ...\n"
+            + full_preview[-1500:]
+        )
+    else:
+        preview = full_preview
 
     prompt = f"""You are the strict admission gatekeeper for a threat research R&D teardown pipeline.
 Your ONLY job is to REJECT fluff, marketing, product announcements, partnership posts, news roundups, and high-level opinion pieces.
@@ -1698,6 +1874,7 @@ ACCEPT (keep=true, score >= 6) ONLY if the post teaches concrete, reproducible t
 - Malware / stealer / rootkit / macOS / Windows / Linux internals or reverse engineering
 - Real intrusion analysis, command chains, telemetry, Event IDs, or detection logic
 - Cloud / SaaS / IAM / AI-security attack mechanics with concrete payloads, configs, or proofs-of-concept
+- IMPORTANT: Do NOT reject a deep technical research post just because the author mentions their own scanner, sensor, fork, or advisory product alongside real CVEs, YARA rules, exploit details, or post-exploitation commands.
 
 REJECT (keep=false) if it is primarily:
 - product-announcement (launching/announcing a model, tool, feature, or availability)
@@ -1843,6 +2020,33 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
         print("[FAIL] Parser found 0 sections in article.")
         return 2 if strict_gate else 1
 
+    # Universal hollow-parse guard: catch footer/nav dumps on any site before running LLMs
+    total_list_items = sum(
+        len(b.get("items", []))
+        for s in article["sections"]
+        for b in s.get("blocks", [])
+        if b.get("type") == "list"
+    )
+    link_list_items = sum(
+        1
+        for s in article["sections"]
+        for b in s.get("blocks", [])
+        if b.get("type") == "list"
+        for it in b.get("items", [])
+        if re.match(r"^\[[^\]]+\]\(https?://", str(it).strip())
+    )
+    if (
+        article["code_count"] == 0
+        and article["prose_words"] < 180
+        and total_list_items >= 5
+        and (link_list_items / max(1, total_list_items)) >= 0.55
+    ):
+        print(
+            f"[FAIL] Hollow/chrome-only parse detected (prose_words={article['prose_words']}, "
+            f"link_list_items={link_list_items}/{total_list_items}). Refusing to generate teardown."
+        )
+        return 2 if strict_gate else 1
+
     print("[Stage 0.5] Running Technical Depth Gate...")
     accepted, gate_cat, gate_score, gate_reason = stage_0_5_depth_gate(client, article)
     status_lbl = "ACCEPT" if accepted else "REJECT"
@@ -1859,12 +2063,23 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
 
     print("[Stage 2] Annotating each immutable section...")
     annotations: Dict[str, str] = {}
+    already_explained: List[str] = []
     for idx, sec in enumerate(article["sections"], 1):
         print(f"  [{idx}/{len(article['sections'])}] Annotating '{sec['heading']}'...")
         spine = _build_global_spine(article, idx - 1)
-        annotations[sec["id"]] = agent_2_annotate_section(
-            client, sec, verified_docs, allowed_urls, article["title"], global_spine=spine
+        note = agent_2_annotate_section(
+            client,
+            sec,
+            verified_docs,
+            allowed_urls,
+            article["title"],
+            global_spine=spine,
+            already_explained=already_explained,
         )
+        annotations[sec["id"]] = note
+        if note:
+            first_line = note.splitlines()[0].strip().lstrip("-* ")[:180]
+            already_explained.append(f"[{sec['heading']}] {first_line}")
         time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
     print(f"[Stage 3 & 4] Running Beginner-Reader Loop (max {MAX_GAP_ROUNDS} rounds)...")
@@ -1945,7 +2160,8 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
     out_path.write_text(final_md, encoding="utf-8")
 
     seen = load_seen_urls()
-    seen.append(target_url)
+    if target_url not in seen:
+        seen.append(target_url)
     save_seen_urls(seen)
     total_qa = sum(len(v) for v in qa_history.values())
     read_mins = max(1, round(article["prose_words"] / 225))
@@ -1960,7 +2176,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Threat Research Teardown Pipeline v7")
+    parser = argparse.ArgumentParser(description="Threat Research Teardown Pipeline v8")
     parser.add_argument("--local", help="Run locally on a single URL without touching repo files.")
     parser.add_argument("--out", default="/tmp/teardown_v7.md", help="Output path for --local mode.")
     parser.add_argument("--sync-readme", action="store_true", help="Prune dead teardown links from README.md and exit.")
