@@ -806,7 +806,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         if current["blocks"]:
             sections.append(current.copy())
 
-    for el in container.find_all(["h1", "h2", "h3", "p", "pre", "ul", "ol", "blockquote", "figure", "img", "table"], recursive=True):
+    for el in container.find_all(["h1", "h2", "h3", "p", "pre", "ul", "ol", "blockquote", "figure", "img", "table", "iframe", "video"], recursive=True):
         # Avoid double-counting nested tags inside pre/blockquote/lists
         if el.find_parent("pre"):
             continue
@@ -873,6 +873,34 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                 for r in norm[1:]:
                     md_rows.append("| " + " | ".join(r) + " |")
                 current["blocks"].append({"type": "table", "text": "\n".join(md_rows)})
+        elif el.name == "iframe":
+            raw_src = (el.get("src") or el.get("data-src") or "").strip()
+            yt_m = re.search(r"(?:youtube\.com|youtube-nocookie\.com)/embed/([A-Za-z0-9_-]{6,15})", raw_src)
+            vm_m = re.search(r"player\.vimeo\.com/video/(\d+)", raw_src)
+            if yt_m:
+                vid = yt_m.group(1)
+                current["blocks"].append({
+                    "type": "video", "provider": "youtube", "id": vid,
+                    "url": f"https://www.youtube.com/watch?v={vid}",
+                    "thumb": f"https://img.youtube.com/vi/{vid}/hqdefault.jpg",
+                })
+            elif vm_m:
+                vid = vm_m.group(1)
+                current["blocks"].append({
+                    "type": "video", "provider": "vimeo", "id": vid,
+                    "url": f"https://vimeo.com/{vid}", "thumb": "",
+                })
+        elif el.name == "video":
+            raw_src = (el.get("src") or "").strip()
+            if not raw_src:
+                src_el = el.find("source", src=True)
+                raw_src = (src_el["src"] if src_el else "").strip()
+            abs_src = urljoin(url, raw_src) if raw_src else ""
+            if abs_src.startswith(("http://", "https://")):
+                current["blocks"].append({
+                    "type": "video", "provider": "mp4", "id": "",
+                    "url": abs_src, "thumb": "",
+                })
         elif el.name in ("figure", "img"):
             img_el = el if el.name == "img" else el.find("img")
             if img_el:
@@ -913,7 +941,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
     # Also grab literal URLs appearing in prose/code text
     for sec in sections:
         for b in sec["blocks"]:
-            if b["type"] == "image":
+            if b["type"] in ("image", "video"):
                 continue
             raw_t = "\n".join(b.get("items", [])) if b["type"] == "list" else b.get("text", "")
             for u in re.findall(r"https?://[^\s\)\]>\"'`]+", raw_t):
@@ -946,9 +974,14 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
             lines.append(f"```{lang}\n{b['text']}\n```")
         elif b["type"] == "table":
             lines.append(b["text"])
-        elif b["type"] == "image":
+        elif b["type"] in ("image", "video"):
             alt = (b.get("alt") or "Figure").replace("[", "(").replace("]", ")")
             lines.append(f"![{alt}]({b['src']})")
+        elif b["type"] == "video":
+            if b.get("provider") == "youtube" and b.get("thumb"):
+                lines.append(f"[![Watch demo video on YouTube]({b['thumb']})]({b['url']})")
+            else:
+                lines.append(f"[Watch embedded video ↗]({b['url']})")
     return "\n\n".join(lines)
 
 
@@ -960,7 +993,7 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
 def agent_1_extract_concepts(client: genai.Client, article: Dict[str, Any]) -> List[Dict[str, str]]:
     sample_text = "\n\n".join(
         f"## {s['heading']}\n" + "\n".join(
-            b.get("text", "") if b["type"] not in ("list", "image") else (" ".join(b.get("items", [])) if b["type"] == "list" else "")
+            b.get("text", "") if b["type"] not in ("list", "image", "video") else (" ".join(b.get("items", [])) if b["type"] == "list" else "")
             for b in s["blocks"]
         )
         for s in article["sections"]
@@ -1375,7 +1408,7 @@ def agent_5_build_companion(
     summary_context = "\n\n".join(
         f"### {s['heading']}\n"
         + "\n".join(
-            (b.get("text", "")[:400] if b["type"] not in ("list", "image") else (" ".join(b.get("items", []))[:400] if b["type"] == "list" else f"[Image: {b.get('alt', '')}]"))
+            (b.get("text", "")[:400] if b["type"] not in ("list", "image", "video") else (" ".join(b.get("items", []))[:400] if b["type"] == "list" else f"[Image: {b.get('alt', '')}]"))
             for b in s["blocks"][:6]
         )
         for s in article["sections"]
@@ -1471,19 +1504,15 @@ def assemble_markdown(
     clean_title = _clean_article_title(article["title"])
     domain = urlparse(article["url"]).netloc.replace("www.", "")
     eyebrow_parts = [domain]
-    if article.get("author"):
-        eyebrow_parts.append(article["author"])
     if article.get("pub_date"):
         eyebrow_parts.append(article["pub_date"])
-    eyebrow_parts.append(f"{len(verified_docs)} docs")
-    eyebrow_parts.append(f"{len(article['sections'])} sections")
-    eyebrow_line = f"**{' · '.join(eyebrow_parts)}** · [Read original ↗]({article['url']})"
+    eyebrow_line = f"{' · '.join(eyebrow_parts)} · [read original ↗]({article['url']})"
 
     out: List[str] = [
-        eyebrow_line,
         f"# {clean_title}",
-        _de_em_dash(companion["intro_md"].strip()),
+        eyebrow_line,
         "---",
+        _de_em_dash(companion["intro_md"].strip()),
     ]
 
     for sec in article["sections"]:

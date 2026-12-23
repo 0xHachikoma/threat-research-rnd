@@ -472,7 +472,24 @@
     html[data-theme="dark"] .tk-kw,  html[data-theme="terminal"] .tk-kw  { color: #c4b5fd; }
     html[data-theme="dark"] .tk-var, html[data-theme="terminal"] .tk-var { color: #f9a8d4; }
 
-    .prose img {
+    .video-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      margin: 20px 0;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+    .video-wrap iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+        .prose img {
       max-width: 100%;
       height: auto;
       display: block;
@@ -1307,7 +1324,41 @@
           ul.replaceWith(eyebrow);
         }
       });
-      // Remove legacy "1. Full Original Article (Annotated Verbatim)" section header
+      // Normalize v7 bold metadata paragraph (above or below h1) into unified minimal .article-eyebrow BELOW h1
+      if (h1El) {
+        articleEl.querySelectorAll(":scope > p").forEach(pEl => {
+          const a = pEl.querySelector("a[href]");
+          const txt = (pEl.textContent || "").trim();
+          if (a && /(?:read original|original article)/i.test(a.textContent || "") && txt.length < 180) {
+            let host = "";
+            try { host = new URL(a.href).hostname.replace(/^www\./, ""); } catch {}
+            const dateMatch = txt.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+            const eyebrow = document.createElement("div");
+            eyebrow.className = "article-eyebrow";
+            eyebrow.innerHTML = `${host ? `<span>${escapeHtml(host)}</span>` : ""}${dateMatch ? ` · <span>${dateMatch[1]}</span>` : ""} · <a href="${escapeHtml(a.href)}" target="_blank" rel="noopener">read original ↗</a>`;
+            pEl.remove();
+            h1El.insertAdjacentElement("afterend", eyebrow);
+          }
+        });
+        // Also ensure any existing .article-eyebrow sits cleanly BELOW h1
+        const existingEb = articleEl.querySelector(".article-eyebrow");
+        if (existingEb && existingEb.compareDocumentPosition(h1El) & Node.DOCUMENT_POSITION_FOLLOWING) {
+          h1El.insertAdjacentElement("afterend", existingEb);
+        }
+      }
+
+      // Upgrade YouTube watch thumbnail links into clean inline responsive video embeds
+      articleEl.querySelectorAll("a[href*='youtube.com/watch?v='], a[href*='youtu.be/']").forEach(a => {
+        const m = a.href.match(/(?:v=|youtu\.be\/)([A-Za-z0-9_-]{6,15})/);
+        if (m && a.querySelector("img")) {
+          const wrap = document.createElement("div");
+          wrap.className = "video-wrap";
+          wrap.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${m[1]}" title="Demo video" loading="lazy" allowfullscreen></iframe>`;
+          a.replaceWith(wrap);
+        }
+      });
+
+            // Remove legacy "1. Full Original Article (Annotated Verbatim)" section header
       articleEl.querySelectorAll("h2").forEach(h => {
         if (/^1\.\s*Full Original Article/i.test((h.textContent || "").trim())) {
           h.remove();
