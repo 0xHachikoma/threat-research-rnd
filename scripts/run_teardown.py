@@ -286,10 +286,39 @@ def extract_allowed_urls(article_url: str, verified_docs: List[Dict[str, str]], 
     return allowed
 
 
+def _extract_markdown_urls(md: str) -> List[str]:
+    """Extract http(s) URLs from Markdown links supporting balanced parentheses."""
+    urls: List[str] = []
+    i = 0
+    n = len(md)
+    while i < n:
+        if md[i] == "[":
+            close_br = md.find("]", i + 1)
+            if close_br != -1 and close_br + 1 < n and md[close_br + 1] == "(":
+                url_start = close_br + 2
+                if md.startswith(("http://", "https://"), url_start):
+                    depth = 1
+                    j = url_start
+                    while j < n and depth > 0:
+                        ch = md[j]
+                        if ch == "(":
+                            depth += 1
+                        elif ch == ")":
+                            depth -= 1
+                        elif ch.isspace():
+                            break
+                        j += 1
+                    if depth == 0:
+                        urls.append(md[url_start : j - 1].rstrip("/.,;"))
+                        i = j
+                        continue
+        i += 1
+    return urls
+
+
 def find_unverified_urls(md: str, allowed_urls: Set[str]) -> List[str]:
-    found = re.findall(r"\[[^\]]+\]\((https?://[^)\s]+)\)", md)
     bad: List[str] = []
-    for u in found:
+    for u in _extract_markdown_urls(md):
         norm = u.rstrip("/.,;")
         if norm not in allowed_urls and not any(
             norm.startswith(a) for a in allowed_urls if len(a) > 20
@@ -1384,6 +1413,8 @@ def _sanitize_analyst_note(note: str) -> str:
     cleaned = re.sub(r"`(\[[^\]]+\]\(https?://[^\s]+\))`", r"\1", cleaned)
     # Remove literal "(cite ...)" wrapper text around markdown links
     cleaned = re.sub(r"\(\s*cite\s+(\[[^\]]+\]\([^)]+\))\s*\)", r"(\1)", cleaned, flags=re.I)
+    # Remove literal "(cite ...)" wrapper text around plain-text citations
+    cleaned = re.sub(r"\(\s*cite\s+([^()]+(?:\([^()]*\)[^()]*)*)\)", r"(\1)", cleaned, flags=re.I)
     return cleaned
 
 
@@ -1425,6 +1456,7 @@ VOICE RULES:
 3. **Mutable vs. invariant:** What attackers can change trivially vs. what's expensive/durable to detect (and what "zero network/log hits" does NOT prove).
 4. **Cross-OS / cross-domain transfer:** Where this exact primitive reappears in cloud, containers, macOS, or SaaS.
 5. **Human artifact / failure mode:** Bugs, leftovers, docstrings, or operational mistakes that expose tradecraft or break naive IOCs.
+- Avoid starting consecutive sections with the same lens label (do not repeat "Implicit assumption / prerequisite" back-to-back when another lens fits), and never re-explain a term listed under `[covered: ...]`.
 
 DO NOT start your output with "Analyst Notes" or any heading.
 DO NOT wrap Markdown links in backticks.
@@ -1585,7 +1617,7 @@ def validate_companion_output(companion_md: str, allowed_urls: Set[str]) -> List
         errors.append("Broken shell fence tag (put ```bash on its own line before cat or python3 /tmp).")
 
     # Check Python code blocks in Mac Lab via ast.parse
-    lab_m = re.search(r"(?m)^##\s+3\.\s+Safe Personal-Mac Lab[\s\S]*?(?=^##\s+4\.|\Z)", companion_md)
+    lab_m = re.search(r"(?m)^##\s+(?:2|3)\.\s+Safe Personal-Mac Lab[\s\S]*?(?=^##\s+(?:3|4)\.|\Z)", companion_md)
     lab_text = lab_m.group(0) if lab_m else companion_md
     for block in re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", lab_text):
         try:
@@ -1649,12 +1681,12 @@ Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapp
 - **Term:** plain-English definition. Link [Exact Title](Exact URL) directly (never write 'cite' or wrap links in backticks) when a matching Verified Concept Doc exists. (4–6 bullets total)
 
 <<<CLOSING_MD>>>
-## 2. Primitive Transfer Bridge
-- **macOS:** 1–2 concrete lines
-- **AWS / IAM / Cloud:** 1–2 concrete lines
-- **SaaS / Enterprise Apps:** 1–2 concrete lines
+## 1. Primitive Transfer Bridge
+- **macOS:** 1-2 concrete lines
+- **AWS / IAM / Cloud:** 1-2 concrete lines
+- **SaaS / Enterprise Apps:** 1-2 concrete lines
 
-## 3. Safe Personal-Mac Lab (5–10 Min)
+## 2. Safe Personal-Mac Lab (5-10 Min)
 Safe, self-contained **Python stdlib** demo (if a third-party package like `cryptography` is needed, create a temporary venv: `python3 -m venv /tmp/lab_venv && /tmp/lab_venv/bin/pip install -q cryptography && /tmp/lab_venv/bin/python /tmp/lab_demo.py` so it works on macOS PEP 668) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and cleanup `rm -rf /tmp/lab_demo.py /tmp/lab_venv`.
 
 NEVER invent URLs. Only cite links from Verified Concept Docs JSON below.
@@ -1681,10 +1713,14 @@ Article Overview:
             intro_md = normalize_broken_fences(intro_part.strip())
             closing_md = normalize_broken_fences(closing_part.strip())
             closing_md = re.sub(r"(\*\*Today's 2 Questions:\*\*)\s*Two cause-and-effect[^\n]*", r"\1", closing_md)
+        elif "## 1. Primitive Transfer Bridge" in raw:
+            i_part, c_part = raw.split("## 1. Primitive Transfer Bridge", 1)
+            intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
+            closing_md = normalize_broken_fences(("## 1. Primitive Transfer Bridge" + c_part).strip())
         elif "## 2. Primitive Transfer Bridge" in raw:
             i_part, c_part = raw.split("## 2. Primitive Transfer Bridge", 1)
             intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
-            closing_md = normalize_broken_fences(("## 2. Primitive Transfer Bridge" + c_part).strip())
+            closing_md = normalize_broken_fences(("## 1. Primitive Transfer Bridge" + c_part).strip())
         else:
             last_errors = ["Missing required <<<INTRO_MD>>> and <<<CLOSING_MD>>> marker lines."]
             print(f"[Stage 5] Retry {attempt}/{MAX_COMPANION_RETRIES} due to: {last_errors}")
@@ -1754,7 +1790,7 @@ def assemble_markdown(
     out.append(_de_em_dash(companion["closing_md"].strip()))
 
     if verified_docs:
-        src_lines = ["---", "## 4. Verified Sources & Further Reading"]
+        src_lines = ["---", "## 3. Verified Sources & Further Reading"]
         for d in verified_docs:
             src_lines.append(f"- **{d['concept']}**: [{d['title']}]({d['url']})")
         out.append("\n".join(src_lines))
@@ -1989,7 +2025,11 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
     txt = README_FILE.read_text(encoding="utf-8")
     entry = f"- [ ] **{date_str}** · [{_clean_article_title(title)}]({rel_path}) · {meta}"
     if rel_path in txt:
-        return
+        pattern = re.compile(rf"^- \[.\] .*?\({re.escape(rel_path)}\).*$", re.M)
+        if pattern.search(txt):
+            txt = pattern.sub(lambda _: entry, txt, count=1)
+            README_FILE.write_text(txt, encoding="utf-8")
+            return
     marker = "<!-- TEARDOWN_INDEX -->"
     if marker in txt:
         txt = txt.replace(marker, f"{marker}\n{entry}", 1)
@@ -2085,7 +2125,11 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
         annotations[sec["id"]] = note
         if note:
             first_line = note.splitlines()[0].strip().lstrip("-* ")[:180]
-            already_explained.append(f"[{sec['heading']}] {first_line}")
+            terms = sorted(set(re.findall(r"`([A-Za-z0-9_.:/\\-]{4,48})`", note)))[:10]
+            lens_m = re.match(r"^\*\*(.+?):\*\*", first_line)
+            lens_tag = f" [lens: {lens_m.group(1)}]" if lens_m else ""
+            terms_tag = f" [covered: {', '.join(terms)}]" if terms else ""
+            already_explained.append(f"[{sec['heading']}]{lens_tag} {first_line}{terms_tag}")
         time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
     print(f"[Stage 3 & 4] Running Beginner-Reader Loop (max {MAX_GAP_ROUNDS} rounds)...")
