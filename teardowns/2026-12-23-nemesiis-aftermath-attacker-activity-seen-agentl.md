@@ -4,18 +4,20 @@ wiz.io · 2026-12-15 · [read original ↗](https://www.wiz.io/blog/nemesiis-aft
 
 ---
 
-> **Context:** Internet-facing Microsoft IIS servers running classic ASP.NET processed unauthenticated HTTP requests, allowing mass remote code execution via CVE-2026-142748 within hours of disclosure.
+> **Context:** Internet-facing Windows servers running Microsoft IIS processed unauthenticated HTTP requests that triggered dynamic compilation bugs, leaving compiled build artifacts and assemblies on disk.
 
-> **Mental Model:** Attackers inject malicious VB.NET code into dynamic page compilation files, leaving durable build artifacts on disk that persist even after patching unless machine keys are rotated.
+> **Mental Model:** Agentless cloud security scanners bypass local EDR blind spots by inspecting block-storage volumes directly for compile-time artifacts like [Temporary ASP.NET Files](https://learn.microsoft.com/en-us/previous-versions/ms366723(v=vs.140)).
 
 ### Key Terms Glossary
-- **Temporary ASP.NET Files:** The directory where ASP.NET caches compiled web applications and dynamic page assemblies. Understanding ASP.NET Dynamic Compilation)
-- **#ExternalSource Directive:** A compiler instruction indicating a mapping between specific lines of source code and external text. [#ExternalSource Directive - Visual Basic](https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/directives/externalsource-directive)
-- **ViewState:** An encrypted cryptographic structure used by ASP.NET web applications to preserve page and control state across round trips.
-- **Machine Keys:** Cryptographic keys utilized by IIS and ASP.NET to validate and encrypt view state data and authentication cookies.
-- **Agentless Scanning:** Cloud security posture management technique that inspects the attached block storage volumes of virtual machines directly from the hypervisor layer without installing local agents.
+- **Temporary ASP.NET Files:** The default disk directory where ASP.NET caches dynamically compiled assemblies and build records. Link [Understanding ASP.NET Dynamic Compilation](https://learn.microsoft.com/en-us/previous-versions/ms366723(v=vs.140)) directly.
+- **IIS Application Pool Identity:** The Windows user account or built-in service context (such as [Ensure Security Isolation for Web Sites](https://learn.microsoft.com/en-us/iis/manage/configuring-security/ensure-security-isolation-for-web-sites)) under which a specific IIS worker process executes.
+- **ViewState:** An encoded ASP.NET mechanism used to persist page state across round-trips, secured cryptographically by machine keys.
+- **Agentless Scanning:** A cloud-native security architecture that mounts virtual machine snapshots externally to inspect file systems without running local guest software.
+- **Machine Key:** Cryptographic keys utilized by ASP.NET to validate and encrypt session data and ViewState tokens.
 
 ### Introduction
+
+![NemesIIS Aftermath: Attacker Activity Seen Agentlessly](https://www.datocms-assets.com/75231/1797267559-agentic-attack_custom.jpeg?fm=webp)
 
 When Microsoft patched NemesIIS (CVE-2026-142748) on December 8, attackers needed only hours to turn a single unauthenticated HTTP request into code execution on internet-facing IIS servers. Our earlier posts covered the vulnerability and how the Wiz Runtime Sensor blocks it. This post looks at what happened next: what attackers actually ran once they were in, and why for many servers patching is not enough.
 
@@ -79,12 +81,14 @@ Every exploit request carries a unique nonce, so no two build records share a ha
 
 > **Analyst Notes (Under the Hood):**
 >
-> ### Analyst Notes
+> * **Layer mismatch:** File integrity monitoring (FIM) or EDR agents watching for dropped malicious binaries on disk will miss these payloads because the DLL names (`App_Web_*.dll`) and paths are standard outputs generated natively by the ASP.NET runtime compilation engine. Detection requires parsing the dynamic compilation directory itself (`Temporary ASP.NET Files`), detailed further in [Understanding ASP.NET Dynamic Compilation](https://learn.microsoft.com/en-us/previous-versions/ms366723(v=vs.140)).
+> * **Mutable vs. invariant:** Static file hashes are entirely useless here because the injected nonce guarantees a unique SHA-256 for every compilation artifact. Defenders must pivot from hashing to structural parsing: specifically inspecting the XML `virtualPath` attributes inside `.compiled` build records and scanning compiled MSIL for anomalous `#ExternalSource` directive anomalies or control flow execution primitives.
+> * **Implicit assumption / prerequisite:** This mechanism relies entirely on the IIS application worker process possessing write permissions to its own framework compilation directory. If privilege separation or AppPool isolation is misconfigured to run as an overly permissive account (such as LocalSystem rather restricted defaults like `NETWORKSERVICE` detailed in [Ensure Security Isolation for Web Sites](https://learn.microsoft.com/en-us/iis/manage/configuring-security/ensure-security-isolation-for-web-sites)), the scope of post-compilation execution expands from web-tier access to full host compromise.
+
+> **Reader Clarifications:**
 >
-> - **Under the hood:** ASP.NET dynamic compilation processes `.aspx` pages by writing generated C# or VB.NET code to disk as intermediate source files before invoking the command-line compiler (`vbc.exe`). For background on how the runtime manages these outputs, see Understanding ASP.NET Dynamic Compilation).
-> - **Syntax anomalies & Tradecraft:** The injected VB.NET payload leverages the `#ExternalSource` directive: which maps specific lines of source code to external text sources, as documented in [#ExternalSource Directive - Visual Basic](https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/directives/externalsource-directive). Attackers abuse this directive to manipulate line-number reporting and compiler metadata, breaking syntax syntax bounds with curly quotes and Unicode line separators (`\u2028`) to smuggle arbitrary execution blocks past standard web parsers.
-> - **Normal vs. Abnormal:** Legitimate application updates or dynamic page compilations generate predictable `App_Web_*.dll` assemblies and `.compiled` XML markers mapped to valid virtual paths. Seeing dynamic compilation artifacts tie back to unreferenced virtual paths containing shell directives or mismatched nonces is an immediate indicator of compromise.
-> - **Go deeper:** Because every exploit iteration utilizes a unique nonce to bypass static file hashes, defenders must pivot from simple file-hash lookups to regex and YARA rules targeting anomalous strings, structural syntax violations, and unexpected file creation timestamps inside the `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\` directory tree.
+> * **Q:** What is an `#ExternalSource` directive in VB.NET compilation, and why does an attacker's injected code inherently require breaking out of it with a curly quote and a Unicode line separator?
+>   **A:** The provided section and documentation do not disclose what an `#ExternalSource` directive is, nor why an attacker's injected code inherently requires breaking out of it with a curly quote and a Unicode line separator.
 
 ### What we saw across the fleet
 
@@ -131,6 +135,14 @@ Another delivered its second stage through a URL shortener that redirected to a 
 
 Most exploitation targeted the stock `default.aspx` page that ships in the Windows component store, but build records also showed other bundled pages (`wizard.aspx`, `webfeed.aspx`), Remote Desktop Web Access pages and applications' own WCF `.svc` endpoints compiled with injected code. Hunting only for `default.aspx` misses these.
 
+> **Analyst Notes (Under the Hood):**
+>
+> **Implicit assumption / prerequisite:** Threat intel queries often hardcode default filenames (`default.aspx`, `iisstart.htm`) because initial proof-of-concepts use them. ASP.NET dynamic compilation handles *any* valid `.aspx`, `.asmx`, or `.svc` file parsed by the worker process (`w3wp.exe`). When an operator drops code into an existing application path or registers a new endpoint, IIS compiles it into a unique assembly hash regardless of the filename. 
+>
+> **Mutable vs. invariant:** Attackers can randomize file names, directories, and internal class structures at will. Hunting for filename strings is a low-fidelity approach; the structural invariant is the unexpected creation or modification timestamp of source files within the web root combined with subsequent anomalous compilation events in the [Understanding ASP.NET Dynamic Compilation](https://learn.microsoft.com/en-us/previous-versions/ms366723(v=vs.140)) directory (`Temporary ASP.NET Files`).
+>
+> **Cross-domain transfer:** This mirrors web shell tradecraft in other application servers (like Apache Tomcat or PHP applications) where attackers avoid writing a brand-new file when they can append to or modify existing legitimate endpoints, preserving benign access logs while subverting static path-based detections.
+
 ### What defenders should do
 
 - **Patch and restart.** Apply the update to every IIS server running classic ASP.NET and restart it; the update only takes effect after a restart.
@@ -139,19 +151,11 @@ Most exploitation targeted the stock `default.aspx` page that ships in the Windo
 - **Rotate secrets on exploited servers.** Rotate ASP.NET machine keys, application-pool and service credentials, connection strings and API keys in configuration files.
 - **Review cloud role activity.** Review the activity of any cloud role attached to the server.
 
-> **Analyst Notes (Under the Hood):**
->
-> **Analyst Notes:**
->
-> * **Under the hood (Dynamic Compilation Artifacts):** IIS processes dynamic pages by invoking the ASP.NET compilation engine (`aspnet_compiler.exe` or runtime JIT compilation), writing generated source and `.compiled` assembly mapping files directly to the framework's cache directory (detailed in Understanding ASP.NET Dynamic Compilation)). Because these assemblies persist on disk even if the original web shell is deleted via file integrity monitoring (FIM), searching `%SystemRoot%\Microsoft.NET\Framework\*\Temporary ASP.NET Files\` is a high-fidelity DFIR technique for uncovering unlogged code execution.
-> * **Tradecraft & Normal vs. Abnormal:** Legitimate ASP.NET compilation generates predictable `.compiled` and `.dll` assemblies mapped to known application roots. The presence of VB.NET syntax constructs (`Shared Sub New`) inside these compiled metadata files indicates code executing directly within the static initialization scope of a page class lifecycle without an accompanying `.aspx` source modification on the webroot.
-> * **Never forget / Go deeper:** A server reboot is non-negotiable post-patch because compiled application assemblies and the AppDomain state remain loaded in memory (`w3wp.exe`) until the worker process and IIS service are fully recycled. Patching binaries alone leaves active, injected memory-resident code executing successfully.
-
 ### Appendix: Artifacts and indicators
 
 YARA Rules to hunt for
 
-```shiki
+```yara
 rule NemesIIS_ASPNET_Compiled_Build_Record
 {
     meta:
@@ -173,7 +177,7 @@ rule NemesIIS_ASPNET_Compiled_Build_Record
 }
 ```
 
-```shiki
+```yara
 rule NemesIIS_ASPNET_Compiled_Page_Assembly
 {
     meta:
@@ -205,13 +209,10 @@ rule NemesIIS_ASPNET_Compiled_Page_Assembly
 | URL | hxxp://spoo[.]me/nVDNNq | Short link redirecting to that script |
 | File path | C:\Temp\p.exe, C:\Users\Public\a.ps1 | Second-stage drop paths |
 
-> **Analyst Notes (Under the Hood):**
+> **Reader Clarifications:**
 >
-> ### Analyst Notes
->
-> - **Under the hood:** These YARA rules target artifacts generated during dynamic compilation. When ASP.NET processes a request, the runtime writes build records (`.compiled`) and compiled assemblies (`App_Web_*.dll`) to the directories detailed in Understanding ASP.NET Dynamic Compilation). Attackers abusing parser bugs inject malicious code directly into the virtual path metadata, forcing the engine to compile embedded VB.NET strings (`Shared Sub New`) into executable binaries on disk.
-> - **Tradecraft & Normal vs. Abnormal:** Legitimate `.compiled` XML files contain clean virtual paths pointing to actual `.aspx` files on the web root. Finding Unicode line separators (`U+2028` / `U+2029`) combined with injected VB.NET code structures inside these XML preserve files or compiled DLL metadata is an instant indicator of code injection or parser differential exploitation.
-> - **Never forget / Go deeper:** Do not rely solely on web server access logs when hunting for this campaign. Because exploitation results in persistent file artifacts on the host file system, memory and disk scanning for modified files under `%SystemRoot%\Microsoft.NET\Framework*\Temporary ASP.NET Files\` is mandatory for reliable post-compromise discovery.
+> * **Q:** In the YARA rule for the compiled page assembly (`App_Web_*.dll`), the condition checks `uint16(0) == 0x5A4D`. What does this magic number signify for Windows binaries, and why is it checked here?
+>   **A:** The provided section does not mention or explain the `uint16(0) == 0x5A4D` check.
 
 ### Additional References
 
@@ -223,43 +224,50 @@ rule NemesIIS_ASPNET_Compiled_Page_Assembly
 
 ---
 
-## 2. Primitive Transfer Bridge
-- **macOS:** Local development environments running ASP.NET Core or web frameworks do not use IIS `Temporary ASP.NET Files`, but understanding dynamic template compilation vulnerabilities maps directly to insecure deserialization or code injection flaws in Python/Node.js web apps.
-- **AWS / IAM / Cloud:** Cloud inventory mapping and EBS volume snapshot inspection emulate agentless disk analysis to hunt for persistence mechanisms or dropped artifacts without guest OS access.
-- **SaaS / Enterprise Apps:** Compromised application hosting nodes require deep forensic validation of configuration files (`web.config`, environment variables, secrets) and immediate rotation of signing keys or session secrets.
+## 1. Primitive Transfer Bridge
+- **macOS:** Local Python web frameworks or development servers (e.g., `http.server`) storing cached bytecode or temporary files in predictable paths (`__pycache__`).
+- **AWS / IAM / Cloud:** Cloud virtual machine snapshots analyzed statically by secondary security tooling or scanners without requiring SSM agent or SSH access.
+- **SaaS / Enterprise Apps:** Web application containers or functions exposed to untrusted user input that triggers server-side template or code compilation.
 
-## 3. Safe Personal-Mac Lab (5–10 Min)
+## 2. Safe Personal-Mac Lab (5-10 Min)
 ```bash
 python3 -m venv /tmp/lab_venv
-/tmp/lab_venv/bin/python -c '
-import os, xml.etree.ElementTree as ET
+/tmp/lab_venv/bin/pip install -q cryptography
+cat << 'EOF' > /tmp/lab_demo.py
+import os
+import tempfile
 
-# Simulate inspecting Temporary ASP.NET build records (.compiled XML structure)
-build_record_content = """<preserve virtualPath="/default.aspx" hash="deadbeef" filehash="12345" flags="110000" assembly="App_Web_default.aspx.cdcab712" type="ASP.default_aspx">
-    <filedeps>
-        <filedep name="/default.aspx" />
-    </filedeps>
-</preserve>"""
+def simulate_artifact_check():
+    temp_dir = tempfile.mkdtemp(prefix="aspnet_sim_")
+    compiled_file = os.path.join(temp_dir, "default.aspx.cd123456.compiled")
+    
+    # Simulate an injected virtualPath containing VB.NET artifacts
+    dummy_payload = '<?xml version="1.0"?><preserve><assemblies><assembly name="App_Web_dummy" /></assemblies><filehash hash="deadbeef" /><path virtualPath="/default.aspx?cmd=Shared Sub New() ' + chr(8220) + ',1)" /></preserve>'
+    
+    with open(compiled_file, "w", encoding="utf-8") as f:
+        f.write(dummy_payload)
+        
+    print(f"[+] Created simulated build artifact: {compiled_file}")
+    
+    with open(compiled_file, "r", encoding="utf-8") as f:
+        content = f.read()
+        
+    if "virtualPath" in content and "Shared Sub New" in content:
+        print("[*] Detection Triggered: Injected ASP.NET compilation artifact identified.")
+    
+    # Cleanup
+    os.remove(compiled_file)
+    os.rmdir(temp_dir)
+    print("[+] Cleanup complete.")
 
-os.makedirs("/tmp/Temporary_ASPNET_Files/root/app/deadbeef", exist_ok=True)
-record_path = "/tmp/Temporary_ASPNET_Files/root/app/deadbeef/default.autogenerated.compiled"
-with open(record_path, "w") as f:
-    f.write(build_record_content)
-
-print("[+] Created mock build record:", record_path)
-
-# Parse and check for suspicious virtualPath indicators
-tree = ET.parse(record_path)
-root = tree.getroot()
-v_path = root.attrib.get("virtualPath", "")
-
-if "default.aspx" in v_path:
-    print("[*] Verified virtualPath attribute:", v_path)
-'
-rm -rf /tmp/lab_demo.py /tmp/lab_venv /tmp/Temporary_ASPNET_Files
+if __name__ == "__main__":
+    simulate_artifact_check()
+EOF
+/tmp/lab_venv/bin/python /tmp/lab_demo.py
+rm -rf /tmp/lab_demo.py /tmp/lab_venv
 ```
 
 ---
-## 4. Verified Sources & Further Reading
+## 3. Verified Sources & Further Reading
 - **Temporary ASP.NET Files**: [Understanding ASP.NET Dynamic Compilation](https://learn.microsoft.com/en-us/previous-versions/ms366723(v=vs.140))
-- **#ExternalSource Directive**: [#ExternalSource Directive - Visual Basic](https://learn.microsoft.com/en-us/dotnet/visual-basic/language-reference/directives/externalsource-directive)
+- **IIS Application Pool Identity**: [Ensure Security Isolation for Web Sites](https://learn.microsoft.com/en-us/iis/manage/configuring-security/ensure-security-isolation-for-web-sites)
