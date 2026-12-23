@@ -1089,7 +1089,7 @@
   function renderIndex() {
     document.body.className = "view-index";
     currentPath = "";
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    if (location.hash) history.pushState(null, "", location.pathname + location.search);
     closeAllDrawers();
     const app = document.getElementById("app");
     const readSet = getReadSet();
@@ -1304,7 +1304,7 @@
     if (_tl) _tl.textContent = "…";
     if (_ac) _ac.textContent = "0";
     if (location.hash !== "#" + encodeURIComponent(path)) {
-      history.replaceState(null, "", "#" + encodeURIComponent(path));
+      history.pushState(null, "", "#" + encodeURIComponent(path));
     }
     closeAllDrawers();
     const app = document.getElementById("app");
@@ -1764,6 +1764,7 @@ let lang = m ? m[1].toLowerCase() : "";
         }
       };
       window.addEventListener("hashchange", routeFromHash);
+      window.addEventListener("popstate", routeFromHash);
       routeFromHash();
     } catch (err) {
       document.getElementById("app").innerHTML = `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
