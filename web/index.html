@@ -544,6 +544,39 @@
     }
     .prose summary { cursor: pointer; color: var(--ink); font-weight: 500; }
     .hide-notes .suppl-block { display: none !important; }
+    .code-wrap.is-tall pre { max-height: 360px; overflow: hidden; }
+    .code-wrap.is-tall.expanded pre { max-height: none; overflow: auto; }
+    .code-expand-btn {
+      display: block; width: 100%; border: 0; border-top: 1px solid var(--border);
+      background: var(--surface); color: var(--accent);
+      font-family: var(--font-mono); font-size: 11px; padding: 6px 10px;
+      cursor: pointer; text-align: center;
+    }
+    .code-expand-btn:hover { background: var(--bg); }
+    .resume-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; margin: 0 0 16px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 12.5px; color: var(--ink);
+    }
+    .resume-pill-actions { display: flex; gap: 6px; }
+    .cmd-title-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .cmd-snippet { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 460px; }
+    .cmd-status { padding: 6px 14px; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); border-bottom: 1px solid var(--border); }
+    .cmd-input {
+      width: 100%; border: 0; border-bottom: 1px solid var(--border);
+      background: transparent; color: var(--ink);
+      padding: 12px 14px; font-size: 14.5px; outline: none; font-family: inherit;
+    }
+    .cmd-results { max-height: 320px; overflow-y: auto; }
+    .cmd-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      cursor: pointer; font-size: 13.5px;
+    }
+    .cmd-row:last-child { border-bottom: 0; }
+    .cmd-row:hover { background: var(--surface); }
+    .cmd-meta { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 
     /* Desktop Right-Edge Section Dot Rail */
     .dot-rail {
@@ -834,6 +867,7 @@
       <!-- Index-only controls -->
       <a class="hud-link index-only hide-mobile" href="https://github.com/0xHachikoma/threat-research-rnd/actions" target="_blank" rel="noopener">Runs</a>
       <a class="hud-link index-only hide-mobile" href="https://github.com/0xHachikoma/threat-research-rnd" target="_blank" rel="noopener">GitHub</a>
+      <button class="hud-btn" id="cmdSearchBtn" type="button" title="Global Search (Cmd+K / /)">Search <kbd>⌘K</kbd></button>
       <button class="hud-btn index-only" id="submitToggleBtn" type="button">Submit</button>
 
       <!-- Article-only sticky controls -->
@@ -850,7 +884,6 @@
       </button>
 
       <!-- Always-available compact controls -->
-      <button class="hud-btn icon-only hide-mobile" id="fontBtn" type="button" title="Toggle Sans / Serif (F)">Aa</button>
       <button class="hud-btn icon-only hide-mobile" id="sizeBtn" type="button" title="Cycle text size (S)">A±</button>
       <button class="hud-btn icon-only" id="themeBtn" type="button" title="Cycle Dark / Light / Sepia / Terminal (T)">◐</button>
       <button class="hud-btn icon-only hide-mobile" id="helpBtn" type="button" title="Keyboard shortcuts (?)">?</button>
@@ -945,7 +978,6 @@
     <div class="shortcut-row"><span>Open Artifacts Drawer</span><kbd>E</kbd></div>
     <div class="shortcut-row"><span>Open Pinned Highlights</span><kbd>P</kbd></div>
     <div class="shortcut-row"><span>Cycle Dark / Light / Sepia / Terminal</span><kbd>T</kbd></div>
-    <div class="shortcut-row"><span>Toggle Sans / Serif Font</span><kbd>F</kbd></div>
     <div class="shortcut-row"><span>Cycle Text Size</span><kbd>S</kbd></div>
     <div class="shortcut-row"><span>Next / Previous Section</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div>
     <div class="shortcut-row"><span>Back to Index / Close Popups</span><kbd>Esc</kbd></div>
@@ -957,6 +989,14 @@
   <div class="modal-card">
     <div class="modal-title"><span>Jump to Section</span><span style="cursor:pointer" id="closeJump">✕</span></div>
     <div id="jumpList"></div>
+  </div>
+</div>
+
+<!-- Global Search Modal (Cmd+K / /) -->
+<div class="overlay" id="cmdModal">
+  <div class="modal-card wide" style="padding:0;overflow:hidden;">
+    <input class="cmd-input" id="cmdInput" placeholder="Search titles, keywords inside articles, or pins..." autocomplete="off" />
+    <div class="cmd-results" id="cmdResults"></div>
   </div>
 </div>
 
@@ -1021,11 +1061,9 @@
   // Restore saved preferences
   let themeIdx = Math.max(0, THEMES.indexOf(lsGet("rnd_theme", "dark")));
   let sizeIdx = Math.min(SIZES.length - 1, Math.max(0, lsGet("rnd_size_idx", 1)));
-  let isSerif = Boolean(lsGet("rnd_serif", false));
   const applyPrefs = () => {
     document.documentElement.setAttribute("data-theme", THEMES[themeIdx]);
     document.documentElement.style.setProperty("--body-size", SIZES[sizeIdx]);
-    document.documentElement.style.setProperty("--body-font", isSerif ? "var(--font-serif)" : "var(--font-sans)");
     const showNotes = lsGet("rnd_show_notes", true);
     const btn = document.getElementById("notesToggle");
     btn.classList.toggle("off", !showNotes);
@@ -1034,25 +1072,19 @@
   applyPrefs();
 
   const toggleNotes = () => {
-    const art = document.getElementById("articleBody");
     const next = !lsGet("rnd_show_notes", true);
     lsSet("rnd_show_notes", next);
+    const art = document.getElementById("articleBody");
     if (art) art.classList.toggle("hide-notes", !next);
     applyPrefs();
     updateProgress();
-    toast(next ? "Analyst Notes ON" : "Original blog only");
+    toast(next ? "Analyst Notes: ON" : "Analyst Notes: OFF");
   };
   const cycleTheme = () => {
     themeIdx = (themeIdx + 1) % THEMES.length;
     lsSet("rnd_theme", THEMES[themeIdx]);
     applyPrefs();
     toast(`Theme: ${THEMES[themeIdx]}`);
-  };
-  const toggleFont = () => {
-    isSerif = !isSerif;
-    lsSet("rnd_serif", isSerif);
-    applyPrefs();
-    toast(isSerif ? "Font: Newsreader Serif" : "Font: Inter Sans");
   };
   const cycleSize = () => {
     sizeIdx = (sizeIdx + 1) % SIZES.length;
@@ -1089,7 +1121,7 @@
   function renderIndex() {
     document.body.className = "view-index";
     currentPath = "";
-    if (location.hash) history.pushState(null, "", location.pathname + location.search);
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     closeAllDrawers();
     const app = document.getElementById("app");
     const readSet = getReadSet();
@@ -1133,23 +1165,17 @@
     document.getElementById("progressFill").style.width = "0%";
   }
 
-  const SYNTHETIC_TERMS = new Set(["lab_demo.py", "lab_venv", "/tmp/lab_demo.py", "/tmp/lab_venv"]);
-  const isSyntheticLab = (v) => {
-    const s = String(v || "").toLowerCase();
-    return SYNTHETIC_TERMS.has(s) || s.startsWith("/tmp/lab_venv/");
-  };
-
   // Extract structured artifacts from rendered article text (pure client-side)
   function extractArtifacts(text, rootEl) {
     const clean = (x) => String(x || "").trim().replace(/[.,;:]+$/, "");
     const uniq = (arr) => [...new Set(arr.map(clean).filter(Boolean))].slice(0, 25);
     const eventIds = uniq([...text.matchAll(/\bEvent\s*(?:ID)?\s*[:#]?\s*(\d{3,4})\b/gi)].map(m => `Event ID ${m[1]}`));
     const cves = uniq(text.match(/\bCVE-\d{4}-\d{4,7}\b/gi) || []);
-    const processes = uniq((text.match(/(?<![A-Za-z0-9_-])\.?[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.(?:exe|dll|sys|ps1|bat|cmd|vbs|sh|py|js|jsp|plist|dylib|so|json|ini|yaml|yml|toml|xml|cfg|conf)\b/gi) || []).filter(v => !isSyntheticLab(v)));
+    const processes = uniq(text.match(/(?<![A-Za-z0-9_-])\.?[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.(?:exe|dll|sys|ps1|bat|cmd|vbs|sh|py|js|jsp|plist|dylib|so|json|ini|yaml|yml|toml|xml|cfg|conf)\b/gi) || []);
     const paths = uniq([
       ...(text.match(/[A-Za-z]:\\(?:(?:<[^>\s]+>|[^\s"'`|,;)])+\\)*(?:<[^>\s]+>|[^\s"'`|,;)])+/g) || []),
       ...(text.match(/(?:~\/|\/(?:tmp|etc|var|opt|Users|Library|home|bin|usr)\/)(?:<[^>\s]+>|[^\s"'`|,;)])+/g) || []),
-    ].filter(v => !isSyntheticLab(v)));
+    ]);
     const hashes = uniq(text.match(/\b(?:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{32})\b/gi) || []);
     const ips = uniq(text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || []);
     const already = new Set([...eventIds, ...cves, ...processes, ...paths, ...hashes, ...ips].map(x => x.toLowerCase()));
@@ -1157,7 +1183,7 @@
     if (rootEl) {
       rootEl.querySelectorAll("p code, li code, td code").forEach(el => {
         const v = clean(el.textContent || "");
-        if (v.length >= 3 && v.length <= 48 && !/\s/.test(v) && !already.has(v.toLowerCase()) && !isSyntheticLab(v) && !/^\d+$/.test(v)) {
+        if (v.length >= 3 && v.length <= 48 && !/\s/.test(v) && !already.has(v.toLowerCase()) && !/^\d+$/.test(v)) {
           codeIds.push(v);
         }
       });
@@ -1176,8 +1202,9 @@
   // Cross-article "Déjà Vu" Pattern Memory in localStorage
   function updateAndCheckDejaVu(path, title, artifacts) {
     const mem = lsGet("rnd_artifact_mem", {});
+    const SYNTHETIC_TERMS = new Set(["lab_demo.py", "lab_venv", "/tmp/lab_demo.py", "/tmp/lab_venv"]);
     const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])]
-      .filter(t => !isSyntheticLab(t));
+      .filter(t => !SYNTHETIC_TERMS.has(String(t || "").toLowerCase()));
     const hits = new Map();
     for (const [otherPath, info] of Object.entries(mem)) {
       if (otherPath === path) continue;
@@ -1304,7 +1331,7 @@
     if (_tl) _tl.textContent = "…";
     if (_ac) _ac.textContent = "0";
     if (location.hash !== "#" + encodeURIComponent(path)) {
-      history.pushState(null, "", "#" + encodeURIComponent(path));
+      history.replaceState(null, "", "#" + encodeURIComponent(path));
     }
     closeAllDrawers();
     const app = document.getElementById("app");
@@ -1319,6 +1346,13 @@
       const showNotes = lsGet("rnd_show_notes", true);
 
       app.innerHTML = `
+        <div class="resume-pill" id="resumePill" style="display:none;">
+          <span id="resumeText"></span>
+          <div class="resume-pill-actions">
+            <button class="hud-btn notes-pill" id="resumeGoBtn" type="button">Resume</button>
+            <button class="hud-btn" id="resumeDismissBtn" type="button">Dismiss</button>
+          </div>
+        </div>
         <div class="dejavu-pill" id="dejavuPill"></div>
         <article class="prose ${showNotes ? "" : "hide-notes"}" id="articleBody">${html}</article>
       `;
@@ -1496,6 +1530,19 @@ let lang = m ? m[1].toLowerCase() : "";
           toast("Code copied");
         });
         wrap.appendChild(btn);
+        const lineCount = (pre.innerText || "").split("\n").length;
+        if (lineCount > 26) {
+          wrap.classList.add("is-tall");
+          const exp = document.createElement("button");
+          exp.className = "code-expand-btn";
+          exp.type = "button";
+          exp.textContent = `Show all ${lineCount} lines ↓`;
+          exp.addEventListener("click", () => {
+            const open = wrap.classList.toggle("expanded");
+            exp.textContent = open ? "Collapse code ↑" : `Show all ${lineCount} lines ↓`;
+          });
+          wrap.appendChild(exp);
+        }
       });
 
       // Tag supplemental Analyst Notes & wrapper sections for clean Notes ON/OFF toggle
@@ -1510,7 +1557,7 @@ let lang = m ? m[1].toLowerCase() : "";
       });
       articleEl.querySelectorAll("h2, h3").forEach(h => {
         const t = (h.textContent || "").trim();
-        const isWrap = /^(Key Terms Glossary|(?:1|2)\.\s*Primitive Transfer Bridge|(?:2|3)\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|(?:3|4|5)\.\s*Verified Sources)/i.test(t);
+        const isWrap = /^(Key Terms Glossary|2\.\s*Primitive Transfer Bridge|3\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|4\.\s*Verified Sources|5\.\s*Verified Sources)/i.test(t);
         if (!isWrap) return;
         const level = h.tagName;
         h.classList.add("suppl-block");
@@ -1559,6 +1606,30 @@ let lang = m ? m[1].toLowerCase() : "";
         dv.querySelector("a").addEventListener("click", () => openTeardown(hitPath));
       }
 
+      // Apply saved Notes ON/OFF preference
+      const artBodyEl = document.getElementById("articleBody");
+      if (artBodyEl) artBodyEl.classList.toggle("hide-notes", !showNotes);
+
+      // Scroll-position resume pill
+      const posMap = lsGet("rnd_scroll_pos", {});
+      const saved = posMap[path];
+      if (saved && saved.pct >= 0.08 && saved.pct <= 0.90) {
+        const pill = document.getElementById("resumePill");
+        const txt = document.getElementById("resumeText");
+        txt.textContent = saved.heading
+          ? `Stopped at "${saved.heading}" (${Math.round(saved.pct * 100)}%)`
+          : `Stopped at ${Math.round(saved.pct * 100)}%`;
+        pill.style.display = "flex";
+        document.getElementById("resumeGoBtn").addEventListener("click", () => {
+          const maxH = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          window.scrollTo({ top: Math.round(saved.pct * maxH), behavior: "smooth" });
+          pill.style.display = "none";
+        });
+        document.getElementById("resumeDismissBtn").addEventListener("click", () => {
+          pill.style.display = "none";
+        });
+      }
+
       updateProgress();
     } catch (err) {
       app.innerHTML = `<div class="empty">Could not load (${escapeHtml(err.message)}).</div>`;
@@ -1580,6 +1651,12 @@ let lang = m ? m[1].toLowerCase() : "";
     let activeIdx = 0;
     sectionNodes.forEach((n, i) => { if (n.getBoundingClientRect().top <= 140) activeIdx = i; });
     document.querySelectorAll(".rail-dot").forEach((d, i) => d.classList.toggle("active", i === activeIdx));
+    if (currentPath && pct >= 0.05) {
+      const posMap = lsGet("rnd_scroll_pos", {});
+      const heading = (sectionNodes[activeIdx]?.textContent || "").trim().slice(0, 60);
+      posMap[currentPath] = { pct, heading };
+      lsSet("rnd_scroll_pos", posMap);
+    }
   }
   window.addEventListener("scroll", updateProgress, { passive: true });
 
@@ -1593,7 +1670,6 @@ let lang = m ? m[1].toLowerCase() : "";
   document.getElementById("brandBtn").addEventListener("click", renderIndex);
   document.getElementById("notesToggle").addEventListener("click", toggleNotes);
   document.getElementById("themeBtn").addEventListener("click", cycleTheme);
-  document.getElementById("fontBtn").addEventListener("click", toggleFont);
   document.getElementById("sizeBtn").addEventListener("click", cycleSize);
   document.getElementById("helpBtn").addEventListener("click", () => document.getElementById("helpModal").classList.add("open"));
   document.getElementById("artifactsBtn").addEventListener("click", () => {
@@ -1716,7 +1792,102 @@ let lang = m ? m[1].toLowerCase() : "";
   });
 
   // Keyboard shortcuts
+  const cmdModal = document.getElementById("cmdModal");
+  const cmdInput = document.getElementById("cmdInput");
+  const cmdResults = document.getElementById("cmdResults");
+  const searchBodyCache = new Map();
+  let searchIndexStarted = false;
+  let searchIndexDone = 0;
+  function warmSearchIndex() {
+    if (searchIndexStarted || !items.length) return;
+    searchIndexStarted = true;
+    items.forEach(async (it) => {
+      if (searchBodyCache.has(it.path)) { searchIndexDone++; return; }
+      try {
+        const res = await fetch(`${RAW_BASE}/${it.path}`);
+        if (res.ok) {
+          const raw = await res.text();
+          const clean = raw.replace(/```[a-zA-Z0-9_-]*/g, " ").replace(/[#>*_`[\]()]/g, " ").replace(/\s+/g, " ").trim();
+          searchBodyCache.set(it.path, { raw: clean, lower: clean.toLowerCase() });
+        } else {
+          searchBodyCache.set(it.path, { raw: "", lower: "" });
+        }
+      } catch {
+        searchBodyCache.set(it.path, { raw: "", lower: "" });
+      } finally {
+        searchIndexDone++;
+        if (cmdModal.classList.contains("open")) renderCmdResults(cmdInput.value);
+      }
+    });
+  }
+  function getSnippet(entry, term) {
+    if (!entry || !entry.lower || !term) return "";
+    const i = entry.lower.indexOf(term);
+    if (i === -1) return "";
+    const start = Math.max(0, i - 36);
+    const end = Math.min(entry.raw.length, i + term.length + 64);
+    return (start > 0 ? "..." : "") + entry.raw.slice(start, end).trim() + (end < entry.raw.length ? "..." : "");
+  }
+  function renderCmdResults(q) {
+    const term = (q || "").trim().toLowerCase();
+    const out = [];
+    for (const it of items) {
+      const metaHay = `${it.title} ${it.date} ${(it.tags || []).join(" ")} ${it.path}`.toLowerCase();
+      const bodyEntry = searchBodyCache.get(it.path);
+      const bodyHit = term && bodyEntry && bodyEntry.lower.includes(term);
+      if (!term || metaHay.includes(term) || bodyHit) {
+        out.push({
+          title: it.title,
+          snippet: bodyHit && !metaHay.includes(term) ? getSnippet(bodyEntry, term) : "",
+          meta: [it.date, it.mins].filter(Boolean).join(" · "),
+          path: it.path
+        });
+      }
+    }
+    if (term) {
+      for (const pin of getPins()) {
+        if (`${pin.text || ""} ${pin.note || ""}`.toLowerCase().includes(term)) {
+          out.push({ title: "Pin: " + String(pin.text || "").slice(0, 72), snippet: "", meta: "Saved pin", path: pin.path });
+        }
+      }
+    }
+    const statusHtml = (searchIndexStarted && searchIndexDone < items.length)
+      ? `<div class="cmd-status">Indexing article text (${searchIndexDone}/${items.length})...</div>`
+      : "";
+    cmdResults.innerHTML = statusHtml + (out.length
+      ? out.slice(0, 20).map(r => `<div class="cmd-row" data-p="${escapeHtml(r.path)}"><div class="cmd-title-col"><span>${escapeHtml(r.title)}</span>${r.snippet ? `<span class="cmd-snippet">${escapeHtml(r.snippet)}</span>` : ""}</div><span class="cmd-meta">${escapeHtml(r.meta)}</span></div>`).join("")
+      : `<div class="cmd-row" style="color:var(--muted);">No matches</div>`);
+    cmdResults.querySelectorAll(".cmd-row[data-p]").forEach(el => el.addEventListener("click", () => {
+      cmdModal.classList.remove("open");
+      if (el.dataset.p) openTeardown(el.dataset.p);
+    }));
+  }
+  function openCmdSearch() {
+    cmdModal.classList.add("open");
+    cmdInput.value = "";
+    warmSearchIndex();
+    renderCmdResults("");
+    setTimeout(() => cmdInput.focus(), 20);
+  }
+  document.getElementById("cmdSearchBtn").addEventListener("click", openCmdSearch);
+  cmdInput.addEventListener("input", () => renderCmdResults(cmdInput.value));
+  cmdModal.addEventListener("click", (e) => { if (e.target === cmdModal) cmdModal.classList.remove("open"); });
+
   document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openCmdSearch();
+      return;
+    }
+    if (e.key === "/" && !/input|textarea/i.test((document.activeElement || {}).tagName || "")) {
+      e.preventDefault();
+      openCmdSearch();
+      return;
+    }
+    if (e.key === "Escape" && cmdModal.classList.contains("open")) {
+      cmdModal.classList.remove("open");
+      return;
+    }
     if (["INPUT","TEXTAREA"].includes(e.target.tagName)) return;
     const k = e.key.toLowerCase();
     if (k === "escape") {
@@ -1734,8 +1905,6 @@ let lang = m ? m[1].toLowerCase() : "";
       document.getElementById("pinsDrawer").classList.toggle("open");
     } else if (k === "t") {
       cycleTheme();
-    } else if (k === "f") {
-      toggleFont();
     } else if (k === "s") {
       cycleSize();
     } else if (k === "?") {
@@ -1755,17 +1924,11 @@ let lang = m ? m[1].toLowerCase() : "";
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const readme = await res.text();
       items = parseReadmeIndex(readme);
-      const routeFromHash = () => {
-        const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
-        if (h && items.some(it => it.path === h)) {
-          if (h !== currentPath) openTeardown(h);
-        } else {
-          renderIndex();
-        }
-      };
-      window.addEventListener("hashchange", routeFromHash);
-      window.addEventListener("popstate", routeFromHash);
-      routeFromHash();
+      (() => {
+      const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+      if (h && items.some(it => it.path === h)) openTeardown(h);
+      else renderIndex();
+    })();
     } catch (err) {
       document.getElementById("app").innerHTML = `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
     }
