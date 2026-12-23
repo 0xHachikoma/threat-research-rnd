@@ -974,7 +974,7 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
             lines.append(f"```{lang}\n{b['text']}\n```")
         elif b["type"] == "table":
             lines.append(b["text"])
-        elif b["type"] in ("image", "video"):
+        elif b["type"] == "image":
             alt = (b.get("alt") or "Figure").replace("[", "(").replace("]", ")")
             lines.append(f"![{alt}]({b['src']})")
         elif b["type"] == "video":
