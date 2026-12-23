@@ -546,6 +546,36 @@ Numbered page Markdown:
     return "", raw_md
 
 
+def extract_hero_image(soup: BeautifulSoup, page_url: str) -> Optional[str]:
+    """Universal cover/hero image extractor (og:image, twitter:image, JSON-LD image).
+    Works even when sites place the hero <picture> outside <article> or lazy-load via JS."""
+    for attrs in ({"property": "og:image"}, {"property": "og:image:secure_url"}, {"name": "twitter:image"}):
+        tag = soup.find("meta", attrs=attrs)
+        if tag and tag.get("content"):
+            cand = urljoin(page_url, tag["content"].strip())
+            if _is_content_image(cand, "hero"):
+                return cand
+    for ld in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        try:
+            data = json.loads(ld.string or "")
+        except Exception:
+            continue
+        items = data if isinstance(data, list) else [data]
+        for obj in items:
+            if not isinstance(obj, dict):
+                continue
+            img = obj.get("image")
+            if isinstance(img, str):
+                cand = urljoin(page_url, img.strip())
+                if _is_content_image(cand, "hero"):
+                    return cand
+            elif isinstance(img, dict) and img.get("url"):
+                cand = urljoin(page_url, str(img["url"]).strip())
+                if _is_content_image(cand, "hero"):
+                    return cand
+    return None
+
+
 def _is_content_image(src: str, alt: str = "") -> bool:
     s = (src or "").strip().lower()
     if not s or s.startswith("data:") or s.endswith(".svg"):
@@ -905,6 +935,15 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
             img_el = el if el.name == "img" else el.find("img")
             if img_el:
                 raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
+                if not raw_src or raw_src.startswith("data:"):
+                    pic = img_el.find_parent("picture")
+                    if pic:
+                        src_tag = pic.find("source", srcset=True)
+                        if src_tag:
+                            # Pick largest/last URL in srcset
+                            parts = [x.strip().split(" ")[0] for x in src_tag["srcset"].split(",") if x.strip()]
+                            if parts:
+                                raw_src = parts[-1]
                 alt_txt = (img_el.get("alt") or "").strip()
                 if not alt_txt and el.name == "figure":
                     cap = el.find("figcaption")
@@ -925,6 +964,19 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                 current["blocks"].append({"type": "prose", "text": txt})
 
     _flush_current()
+
+    # Attach universal hero/cover image (og:image / twitter:image / JSON-LD) if not already in body
+    hero_src = extract_hero_image(soup, url)
+    if hero_src and sections:
+        existing_srcs = {
+            b.get("src", "")
+            for s in sections
+            for b in s.get("blocks", [])
+            if b.get("type") == "image"
+        }
+        hero_base = hero_src.split("?")[0]
+        if not any(s.split("?")[0] == hero_base for s in existing_srcs):
+            sections[0]["blocks"].insert(0, {"type": "image", "src": hero_src, "alt": _clean_article_title(title)})
 
     # Compute total prose words & code blocks for logging
     prose_words = 0
