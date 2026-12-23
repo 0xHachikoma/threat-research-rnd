@@ -1382,6 +1382,8 @@ def _sanitize_analyst_note(note: str) -> str:
     cleaned = re.sub(r"^(?:here(?:'s| is)|below is)[^:\n]{0,90}:\s*", "", cleaned, flags=re.I).strip()
     # Unwrap accidental backticks around Markdown links: `[title](https://...)` -> [title](https://...)
     cleaned = re.sub(r"`(\[[^\]]+\]\(https?://[^\s]+\))`", r"\1", cleaned)
+    # Remove literal "(cite ...)" wrapper text around markdown links
+    cleaned = re.sub(r"\(\s*cite\s+(\[[^\]]+\]\([^)]+\))\s*\)", r"(\1)", cleaned, flags=re.I)
     return cleaned
 
 
@@ -1644,7 +1646,7 @@ Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapp
 > **Mental Model:** 1–2 crisp lines capturing the reusable core idea.
 
 ### Key Terms Glossary
-- **Term:** plain-English definition (cite `[Exact Title](Exact URL)` from Verified Concept Docs JSON when available). (4–6 bullets total)
+- **Term:** plain-English definition. Link [Exact Title](Exact URL) directly (never write 'cite' or wrap links in backticks) when a matching Verified Concept Doc exists. (4–6 bullets total)
 
 <<<CLOSING_MD>>>
 ## 2. Primitive Transfer Bridge
@@ -1800,9 +1802,13 @@ _TECH_ARTIFACT_RE = re.compile(
     r"\bEvent\s*ID\s*[:=]?\s*\d{3,5}\b|"
     r"\b[0-9a-f]{32}\b|\b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b|"
     r"(?:HKLM|HKCU|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\[^\s]+|"
-    r"(?:/Library/|/System/|/usr/bin/|/etc/|C:\\Windows\\|C:\\Users\\)[^\s]+|"
+    r"(?:/Library/|/System/|/usr/bin/|/etc/|/proc/\d+/|C:\\Windows\\|C:\\Users\\)[^\s]+|"
+    r"\b(?:sts|iam|kms|s3|ec2|eks|ssm|lambda|cloudtrail|route53):[A-Za-z*]+|"
     r"\b(?:syscall|ioctl|mach_msg|ntdll|kernel32|xp_cmdshell|powershell\.exe|cmd\.exe|"
-    r"LSASS|Winlogon|launchd|LaunchDaemon|LaunchAgent|cron|sudoers|bpf|ptrace|mmap|"
+    r"LSASS|Winlogon|launchd|LaunchDaemon|LaunchAgent|cron|sudoers|bpf|ebpf|ptrace|mmap|"
+    r"sandbox\s+escape|deserialization|canonicalization|prototype\s+pollution|viewstate|"
+    r"spiffe|oidc|saml|oauth|jwt|yara|sigma|__init__\.py|machine\s+key|"
+    r"GetScopedCredentials|GetRequestAuthorizationDetails|"
     r"0x[0-9a-fA-F]{4,}|T\d{4}(?:\.\d{3})?)\b"
     r")"
 )

@@ -482,7 +482,17 @@
       border: 1px solid var(--border);
       background: #000;
     }
-    .video-wrap iframe {
+    .inline-video {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 20px 0;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+        .video-wrap iframe {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -1069,7 +1079,7 @@
         title: title.trim(),
         path: path.trim(),
         mins: minsMatch ? minsMatch[1] : "",
-        docs: docsMatch ? docsMatch[1] : "",
+        docs: docsMatch ? docsMatch[1].replace(/\b1\s+docs\b/i, "1 doc") : "",
         tags,
       });
     }
@@ -1079,6 +1089,7 @@
   function renderIndex() {
     document.body.className = "view-index";
     currentPath = "";
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     closeAllDrawers();
     const app = document.getElementById("app");
     const readSet = getReadSet();
@@ -1159,7 +1170,9 @@
   // Cross-article "Déjà Vu" Pattern Memory in localStorage
   function updateAndCheckDejaVu(path, title, artifacts) {
     const mem = lsGet("rnd_artifact_mem", {});
-    const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])];
+    const SYNTHETIC_TERMS = new Set(["lab_demo.py", "lab_venv", "/tmp/lab_demo.py", "/tmp/lab_venv"]);
+    const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])]
+      .filter(t => !SYNTHETIC_TERMS.has(String(t || "").toLowerCase()));
     const hits = new Map();
     for (const [otherPath, info] of Object.entries(mem)) {
       if (otherPath === path) continue;
@@ -1281,6 +1294,13 @@
   async function openTeardown(path) {
     document.body.className = "view-article";
     currentPath = path;
+    const _tl = document.getElementById("timeLeft");
+    const _ac = document.getElementById("artifactCount");
+    if (_tl) _tl.textContent = "…";
+    if (_ac) _ac.textContent = "0";
+    if (location.hash !== "#" + encodeURIComponent(path)) {
+      history.replaceState(null, "", "#" + encodeURIComponent(path));
+    }
     closeAllDrawers();
     const app = document.getElementById("app");
     app.innerHTML = `<div class="empty">Loading…</div>`;
@@ -1347,7 +1367,31 @@
         }
       }
 
-      // Upgrade YouTube watch thumbnail links into clean inline responsive video embeds
+      // Upgrade direct MP4/WebM/MOV video links into native inline <video controls> players
+      articleEl.querySelectorAll("a[href]").forEach(a => {
+        const href = a.getAttribute("href") || "";
+        const txt = (a.textContent || "").trim();
+        if (!/watch embedded video/i.test(txt) && !/\.(?:mp4|webm|mov)(?:\?|$)/i.test(href)) return;
+        const vm = href.match(/vimeo\.com\/(\d+)/i);
+        if (vm) {
+          const wrap = document.createElement("div");
+          wrap.className = "video-wrap";
+          wrap.innerHTML = `<iframe src="https://player.vimeo.com/video/${vm[1]}" title="Demo video" loading="lazy" allowfullscreen></iframe>`;
+          a.replaceWith(wrap);
+          return;
+        }
+        if (/\.(?:mp4|webm|mov)(?:\?|$)/i.test(href)) {
+          const vid = document.createElement("video");
+          vid.className = "inline-video";
+          vid.controls = true;
+          vid.playsInline = true;
+          vid.preload = "metadata";
+          vid.src = href;
+          a.replaceWith(vid);
+        }
+      });
+
+            // Upgrade YouTube watch thumbnail links into clean inline responsive video embeds
       articleEl.querySelectorAll("a[href*='youtube.com/watch?v='], a[href*='youtu.be/']").forEach(a => {
         const m = a.href.match(/(?:v=|youtu\.be\/)([A-Za-z0-9_-]{6,15})/);
         if (m && a.querySelector("img")) {
@@ -1471,6 +1515,18 @@ let lang = m ? m[1].toLowerCase() : "";
           cur.classList.add("suppl-block");
           cur = cur.nextElementSibling;
         }
+      });
+
+      // Remove empty DOM artifacts (<img src="">, empty <pre>, empty <h3>)
+      articleEl.querySelectorAll("img").forEach(img => {
+        const s = (img.getAttribute("src") || "").trim();
+        if (!s) img.remove();
+      });
+      articleEl.querySelectorAll("pre").forEach(pre => {
+        if (!(pre.textContent || "").trim()) pre.remove();
+      });
+      articleEl.querySelectorAll("h2, h3").forEach(h => {
+        if (!(h.textContent || "").trim()) h.remove();
       });
 
       // Build desktop dot rail & mobile jump list
@@ -1694,7 +1750,11 @@ let lang = m ? m[1].toLowerCase() : "";
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const readme = await res.text();
       items = parseReadmeIndex(readme);
-      renderIndex();
+      (() => {
+      const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+      if (h && items.some(it => it.path === h)) openTeardown(h);
+      else renderIndex();
+    })();
     } catch (err) {
       document.getElementById("app").innerHTML = `<div class="empty">Failed to load index (${escapeHtml(err.message)}).</div>`;
     }

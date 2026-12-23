@@ -1,5 +1,9 @@
 name: Automated Threat Research Teardown
 
+concurrency:
+  group: teardown-pipeline
+  cancel-in-progress: false
+
 on:
   schedule:
     - cron: '17,47 * * * *'
