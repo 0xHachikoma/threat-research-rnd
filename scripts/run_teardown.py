@@ -62,6 +62,7 @@ FREE_MODEL_FALLBACKS = [
     if m
 ]
 FREE_MODEL_FALLBACKS = list(dict.fromkeys(FREE_MODEL_FALLBACKS))
+_LAST_ACTIVE_MODEL = ""
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
 DATA_DIR = REPO_ROOT / "data"
@@ -202,6 +203,10 @@ def call_gemini(
                     contents=prompt,
                     config=types.GenerateContentConfig(**cfg_kwargs),
                 )
+                global _LAST_ACTIVE_MODEL
+                if _LAST_ACTIVE_MODEL != model_id:
+                    _LAST_ACTIVE_MODEL = model_id
+                    print(f"[LLM] Active model: {model_id}")
                 return (resp.text or "").strip()
             except Exception as exc:
                 last_exc = exc
@@ -1013,11 +1018,14 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         rd_soup = BeautifulSoup(rd_html, "html.parser")
         rd_words = len(rd_soup.get_text(" ", strip=True).split())
         raw_words = len(container.get_text(" ", strip=True).split())
-        if rd_words >= 150 and (raw_words == 0 or rd_words >= raw_words * 0.35):
+        rd_headings = len(rd_soup.find_all(["h2", "h3"]))
+        raw_headings = len([h for h in container.find_all(["h2", "h3"]) if h.get_text(" ", strip=True) and not _is_ignored_heading(h.get_text(" ", strip=True))])
+        headings_ok = raw_headings < 2 or rd_headings >= max(2, int(raw_headings * 0.5))
+        if rd_words >= 150 and (raw_words == 0 or rd_words >= raw_words * 0.35) and headings_ok:
             container = rd_soup
-            print(f"[Stage 0] Readability extracted clean container ({rd_words} words vs raw {raw_words}).")
+            print(f"[Stage 0] Readability extracted clean container ({rd_words} words vs raw {raw_words}, headings {rd_headings} vs {raw_headings}).")
         else:
-            print(f"[Stage 0] Readability output too small ({rd_words} vs {raw_words}); keeping BS4 container.")
+            print(f"[Stage 0] Keeping BS4 container (readability words={rd_words}/{raw_words}, headings={rd_headings}/{raw_headings}).")
     except ImportError:
         pass
     except Exception as _exc:
@@ -1040,6 +1048,31 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
         "blocks": [],
     }
     skip_section = False
+    emitted_media_ids: Set[int] = set()
+
+    def _extract_img_block(node: Any) -> Optional[Dict[str, str]]:
+        img_el = node if getattr(node, "name", None) == "img" else node.find("img")
+        if not img_el:
+            return None
+        raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
+        if not raw_src or raw_src.startswith("data:"):
+            pic = img_el.find_parent("picture")
+            if pic:
+                src_tag = pic.find("source", srcset=True)
+                if src_tag:
+                    parts = [x.strip().split(" ")[0] for x in src_tag["srcset"].split(",") if x.strip()]
+                    if parts:
+                        raw_src = parts[-1]
+        cap_txt = ""
+        if getattr(node, "name", None) == "figure":
+            cap = node.find("figcaption")
+            if cap:
+                cap_txt = cap.get_text(" ", strip=True)
+        alt_txt = (img_el.get("alt") or "").strip() or cap_txt or "Figure"
+        abs_src = urljoin(url, raw_src) if raw_src else ""
+        if _is_content_image(abs_src, alt_txt):
+            return {"type": "image", "src": abs_src, "alt": alt_txt}
+        return None
 
     def _flush_current() -> None:
         if current["blocks"]:
@@ -1091,10 +1124,35 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                     }
                 )
         elif el.name in ("ul", "ol"):
-            items = [_inline_html_to_md(li) for li in el.find_all("li", recursive=False)]
-            items = [i for i in items if i]
-            if items:
-                current["blocks"].append({"type": "list", "items": items})
+            pending_items: List[str] = []
+            for li in el.find_all("li", recursive=False):
+                # Pull out inline figures/images inside <li> so captions never fuse into prose
+                # and figures stay directly under the step that references them.
+                li_media: List[Dict[str, str]] = []
+                for m_node in li.find_all(["figure", "img"], recursive=True):
+                    if m_node.name == "img" and m_node.find_parent("figure") in li.find_all("figure"):
+                        emitted_media_ids.add(id(m_node))
+                        continue
+                    emitted_media_ids.add(id(m_node))
+                    for sub_img in (m_node.find_all("img") if m_node.name == "figure" else []):
+                        emitted_media_ids.add(id(sub_img))
+                    blk = _extract_img_block(m_node)
+                    if blk:
+                        li_media.append(blk)
+                li_clone = BeautifulSoup(str(li), "html.parser")
+                for dead in li_clone.find_all(["figure", "figcaption", "img"]):
+                    dead.decompose()
+                txt = _inline_html_to_md(li_clone.find("li") or li_clone).strip()
+                if txt:
+                    pending_items.append(txt)
+                if li_media:
+                    if pending_items:
+                        current["blocks"].append({"type": "list", "items": pending_items})
+                        pending_items = []
+                    for mb in li_media:
+                        current["blocks"].append(mb)
+            if pending_items:
+                current["blocks"].append({"type": "list", "items": pending_items})
         elif el.name == "blockquote":
             txt = _inline_html_to_md(el)
             if txt:
@@ -1141,26 +1199,15 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
                     "url": abs_src, "thumb": "",
                 })
         elif el.name in ("figure", "img"):
-            img_el = el if el.name == "img" else el.find("img")
-            if img_el:
-                raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
-                if not raw_src or raw_src.startswith("data:"):
-                    pic = img_el.find_parent("picture")
-                    if pic:
-                        src_tag = pic.find("source", srcset=True)
-                        if src_tag:
-                            # Pick largest/last URL in srcset
-                            parts = [x.strip().split(" ")[0] for x in src_tag["srcset"].split(",") if x.strip()]
-                            if parts:
-                                raw_src = parts[-1]
-                alt_txt = (img_el.get("alt") or "").strip()
-                if not alt_txt and el.name == "figure":
-                    cap = el.find("figcaption")
-                    if cap:
-                        alt_txt = cap.get_text(" ", strip=True)
-                abs_src = urljoin(url, raw_src) if raw_src else ""
-                if _is_content_image(abs_src, alt_txt):
-                    current["blocks"].append({"type": "image", "src": abs_src, "alt": alt_txt or "Figure"})
+            if id(el) in emitted_media_ids:
+                continue
+            emitted_media_ids.add(id(el))
+            if el.name == "figure":
+                for sub_img in el.find_all("img"):
+                    emitted_media_ids.add(id(sub_img))
+            blk = _extract_img_block(el)
+            if blk:
+                current["blocks"].append(blk)
         elif el.name == "p":
             for img_el in el.find_all("img"):
                 raw_src = (img_el.get("data-src") or img_el.get("src") or "").strip()
@@ -1195,7 +1242,8 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
     if hero_src and sections:
         hero_norm = _normalize_img_url(hero_src)
         hero_key = _img_dedup_key(hero_norm)
-        if hero_key and hero_key not in seen_img_keys:
+        is_social_card = any(tok in hero_norm.lower() for tok in ("socialbanner", "social-banner", "og-image", "og_image", "twitter-card"))
+        if hero_key and hero_key not in seen_img_keys and (not seen_img_keys or not is_social_card):
             sections[0]["blocks"].insert(0, {"type": "image", "src": hero_norm, "alt": _clean_article_title(title)})
             seen_img_keys.add(hero_key)
 
@@ -1518,6 +1566,8 @@ First classify this article into ONE shape:
 - "supply_chain" (compromised package, CI/CD abuse, malicious dependency)
 - "cloud_roundup" (platform announcements, feature roundup, policy/architecture shift)
 
+CRITICAL QUERY RULE: Every query MUST include at least ONE concrete technical primitive from the article (exact CLI flag, binary, API, protocol, syscall, DLL, file format, or CVE - e.g. `bwrap --unshare-ipc`, `DotNetAgent`, `umpdc.dll`, `SetProcessMitigationPolicy`). Do NOT paraphrase the article brand/title or substitute unrelated concepts (e.g. do NOT search "theorem provers" or "WebAssembly" when the bug is a Bubblewrap namespace flag).
+
 Then propose 3 to 4 concrete web search queries (6-12 words each, no fluff):
 1. "prior_art": independent blogs/talks/tools tackling the exact same primitive (skip if cloud_roundup).
 2. "discovery_method": HOW researchers actually discover this class of issue (diffing, oracles, flag audits).
@@ -1615,7 +1665,7 @@ Verified live external sources:
 
 Output JSON ONLY with this exact schema:
 {{
-  "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Collision] Past Valence Link`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Connected Prior Art & References`). Never force empty sections.",
+  "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Verified] Discovery Playbook`, `### [Verified] Cross-Domain Transfer`, `### [Collision] Past Valence Link`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Dossier Sources`). Include concrete flags/commands/checks in Discovery Playbook and 2-3 sibling domains (e.g. containers, macOS, cloud/SaaS, AI agents) in Cross-Domain Transfer whenever supported by the sources. Cite sources strictly as single bracketed numbers like [1] [2] (NOT [1, 2]). Never force empty sections.",
   "log_entry": {{
     "primitive": "1 concise sentence naming the underlying primitive or trust-boundary shift (empty string if none)",
     "discovery_method": "short phrase on how the issue/pattern was found (empty string if N/A)",
@@ -1652,20 +1702,31 @@ Output JSON ONLY with this exact schema:
         cited_nums: List[int] = []
         if sources:
             def _link_ref(m: re.Match) -> str:
-                n = int(m.group(1))
-                if 1 <= n <= len(sources):
-                    if n not in cited_nums:
-                        cited_nums.append(n)
-                    return f"[[{n}]]({sources[n - 1]['url']})"
-                return m.group(0)
-            dossier_md = re.sub(r"(?<!\[)\[(\d+)\](?!\()", _link_ref, dossier_md)
+                nums = [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]
+                out_parts = []
+                for n in nums:
+                    if 1 <= n <= len(sources):
+                        if n not in cited_nums:
+                            cited_nums.append(n)
+                        out_parts.append(f"[[{n}]]({sources[n - 1]['url']})")
+                    else:
+                        out_parts.append(f"[{n}]")
+                return " ".join(out_parts) if out_parts else m.group(0)
+            dossier_md = re.sub(r"(?<!\[)\[(\d+(?:\s*,\s*\d+)*)\](?!\()", _link_ref, dossier_md)
+            refs_to_show = sorted(cited_nums) if cited_nums else list(range(1, min(len(sources), 8) + 1))
+            missing_refs = [n for n in refs_to_show if sources[n - 1]["url"] not in dossier_md]
             if "### Dossier Sources" not in dossier_md and "### Connected Prior Art" not in dossier_md:
-                refs_to_show = sorted(cited_nums) if cited_nums else list(range(1, min(len(sources), 6) + 1))
                 src_lines = [
                     f"- [{n}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
                     for n in refs_to_show
                 ]
                 dossier_md = dossier_md.rstrip() + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
+            elif missing_refs:
+                src_lines = [
+                    f"- [{n}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
+                    for n in missing_refs
+                ]
+                dossier_md = dossier_md.rstrip() + "\n" + "\n".join(src_lines)
     return dossier_md, local_allowed, log_entry
 
 
