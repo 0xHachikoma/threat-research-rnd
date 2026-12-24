@@ -887,7 +887,8 @@
 
   
     /* Upgraded reading hierarchy, figures, distinct Q&A, dossier cards, clean sources & dark scrollbars */
-    .prose code { white-space: nowrap; }
+    .prose code { overflow-wrap: anywhere; }
+    .prose code.code-short { white-space: nowrap; }
     .prose pre code { white-space: pre; }
     .prose pre {
       scrollbar-color: #3a3f4b transparent;
@@ -923,14 +924,17 @@
 
     /* Differentiate Reader Clarifications (muted teal) from Analyst Notes (amber) */
     .prose blockquote.qa-note {
+      border-color: rgba(74, 163, 163, 0.30);
       border-left: 3px solid #4aa3a3;
       background: rgba(74, 163, 163, 0.08);
     }
     [data-theme="light"] .prose blockquote.qa-note {
+      border-color: rgba(29, 120, 116, 0.25);
       border-left-color: #1d7874;
       background: rgba(29, 120, 116, 0.06);
     }
     [data-theme="sepia"] .prose blockquote.qa-note {
+      border-color: rgba(45, 112, 108, 0.26);
       border-left-color: #2d706c;
       background: rgba(45, 112, 108, 0.07);
     }
@@ -1854,6 +1858,26 @@ let lang = m ? m[1].toLowerCase() : "";
         }
       });
 
+      
+      // Unwrap raw markdown links accidentally rendered inside <code> and nowrap short flags only
+      articleEl.querySelectorAll("code").forEach(code => {
+        if (code.closest("pre")) return;
+        const txt = (code.textContent || "").trim();
+        const mdLink = txt.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+        if (mdLink) {
+          const a = document.createElement("a");
+          a.href = mdLink[2];
+          a.textContent = mdLink[1];
+          a.setAttribute("target", "_blank");
+          a.setAttribute("rel", "noopener noreferrer");
+          code.replaceWith(a);
+          return;
+        }
+        if (txt.length <= 28 && !txt.includes(" ")) {
+          code.classList.add("code-short");
+        }
+      });
+
       // Upgrade Research Dossier & Master Thread subsections into cards with status badges + clean sources list
       articleEl.querySelectorAll("h2").forEach(h2 => {
         if (!/^Research Dossier/i.test((h2.textContent || "").trim())) return;
@@ -1887,30 +1911,46 @@ let lang = m ? m[1].toLowerCase() : "";
               inner = nextEl;
             }
             if (isSources) {
-              const links = [...card.querySelectorAll("a[href]")];
-              if (links.length) {
+              const byHref = new Map();
+              card.querySelectorAll("a[href]").forEach(a => {
+                const href = (a.href || "").trim();
+                if (!href || !/^https?:\/\//i.test(href)) return;
+                const txt = (a.textContent || "").trim();
+                const isPill = a.classList.contains("cite-pill") || /^\[\d+\]$/.test(txt);
+                if (!byHref.has(href)) {
+                  byHref.set(href, { href, num: isPill ? txt : "", title: isPill ? "" : txt });
+                } else {
+                  const rec = byHref.get(href);
+                  if (isPill && !rec.num) rec.num = txt;
+                  if (!isPill && (!rec.title || /^https?:\/\//i.test(rec.title))) rec.title = txt;
+                }
+              });
+              const entries = [...byHref.values()];
+              if (entries.length) {
                 const ul = document.createElement("ul");
                 ul.className = "dossier-sources-list";
-                links.forEach((a, idx) => {
+                entries.forEach((rec, idx) => {
                   const li = document.createElement("li");
                   const num = document.createElement("span");
                   num.className = "src-num";
-                  num.textContent = "[" + (idx + 1) + "]";
-                  const clone = a.cloneNode(true);
+                  num.textContent = rec.num || ("[" + (idx + 1) + "]");
+                  const link = document.createElement("a");
+                  link.href = rec.href;
+                  link.setAttribute("target", "_blank");
+                  link.setAttribute("rel", "noopener noreferrer");
                   let dom = "";
-                  try { dom = new URL(clone.href).hostname.replace(/^www\./, ""); } catch {}
-                  const linkText = (clone.textContent || "").trim();
-                  if (/^https?:\/\//i.test(linkText)) {
-                    try {
-                      const u = new URL(linkText);
-                      const seg = u.pathname.split("/").filter(Boolean).pop() || u.hostname;
-                      clone.textContent = seg.replace(/[-_]+/g, " ").replace(/\.html?$/i, "").slice(0, 72);
-                    } catch {}
-                  }
-                  clone.setAttribute("target", "_blank");
-                  clone.setAttribute("rel", "noopener noreferrer");
+                  let label = rec.title || rec.href;
+                  try {
+                    const u = new URL(rec.href);
+                    dom = u.hostname.replace(/^www\./, "");
+                    if (!label || /^https?:\/\//i.test(label)) {
+                      const seg = u.pathname.split("/").filter(Boolean).pop() || dom;
+                      label = seg.replace(/[-_]+/g, " ").replace(/\.html?$/i, "").slice(0, 80);
+                    }
+                  } catch {}
+                  link.textContent = label;
                   li.appendChild(num);
-                  li.appendChild(clone);
+                  li.appendChild(link);
                   if (dom) {
                     const ds = document.createElement("span");
                     ds.className = "src-dom";
