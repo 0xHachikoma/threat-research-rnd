@@ -71,24 +71,6 @@
       --teal: #1d6a68;
       --teal-soft: rgba(29, 106, 104, 0.10);
     }
-    html[data-theme="terminal"] {
-      --bg: #070b08;
-      --bg-glass: rgba(7, 11, 8, 0.90);
-      --surface: #0c140e;
-      --surface-2: #122015;
-      --input-bg: #0a100c;
-      --border: #1d3522;
-      --ink: #c6f6c8;
-      --text: #97d99b;
-      --muted: #56885b;
-      --code-bg: #040705;
-      --accent: #4ade80;
-      --accent-soft: rgba(74, 222, 128, 0.08);
-      --accent-border: rgba(74, 222, 128, 0.30);
-      --teal: #86efac;
-      --teal-soft: rgba(134, 239, 172, 0.09);
-      --body-font: var(--font-mono);
-    }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -470,11 +452,11 @@
     .tk-kw  { color: #7c3aed; font-weight: 500; }
     .tk-com { color: var(--muted); font-style: italic; opacity: 0.85; }
     .tk-var { color: #db2777; }
-    html[data-theme="dark"] .tk-str, html[data-theme="terminal"] .tk-str { color: #86efac; }
-    html[data-theme="dark"] .tk-key, html[data-theme="terminal"] .tk-key { color: #93c5fd; }
-    html[data-theme="dark"] .tk-num, html[data-theme="terminal"] .tk-num { color: #fcd34d; }
-    html[data-theme="dark"] .tk-kw,  html[data-theme="terminal"] .tk-kw  { color: #c4b5fd; }
-    html[data-theme="dark"] .tk-var, html[data-theme="terminal"] .tk-var { color: #f9a8d4; }
+    html[data-theme="dark"] .tk-str { color: #86efac; }
+    html[data-theme="dark"] .tk-key { color: #93c5fd; }
+    html[data-theme="dark"] .tk-num { color: #fcd34d; }
+    html[data-theme="dark"] .tk-kw  { color: #c4b5fd; }
+    html[data-theme="dark"] .tk-var { color: #f9a8d4; }
 
     .video-wrap {
       position: relative;
@@ -901,7 +883,7 @@
 
       <!-- Always-available compact controls -->
       <button class="hud-btn icon-only hide-mobile" id="sizeBtn" type="button" title="Cycle text size (S)">A±</button>
-      <button class="hud-btn icon-only" id="themeBtn" type="button" title="Cycle Dark / Light / Sepia / Terminal (T)">◐</button>
+      <button class="hud-btn icon-only" id="themeBtn" type="button" title="Cycle Dark / Light / Sepia (T)">◐</button>
       <button class="hud-btn icon-only hide-mobile" id="helpBtn" type="button" title="Keyboard shortcuts (?)">?</button>
     </div>
   </div>
@@ -993,7 +975,7 @@
     <div class="shortcut-row"><span>Toggle Analyst Notes</span><kbd>N</kbd></div>
     <div class="shortcut-row"><span>Open Artifacts Drawer</span><kbd>E</kbd></div>
     <div class="shortcut-row"><span>Open Pinned Highlights</span><kbd>P</kbd></div>
-    <div class="shortcut-row"><span>Cycle Dark / Light / Sepia / Terminal</span><kbd>T</kbd></div>
+    <div class="shortcut-row"><span>Cycle Dark / Light / Sepia</span><kbd>T</kbd></div>
     <div class="shortcut-row"><span>Cycle Text Size</span><kbd>S</kbd></div>
     <div class="shortcut-row"><span>Next / Previous Section</span><span><kbd>J</kbd> / <kbd>K</kbd></span></div>
     <div class="shortcut-row"><span>Back to Index / Close Popups</span><kbd>Esc</kbd></div>
@@ -1023,7 +1005,7 @@
   const BRANCH = "main";
   const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
 
-  const THEMES = ["dark", "light", "sepia", "terminal"];
+  const THEMES = ["dark", "light", "sepia"];
   const SIZES = ["15px", "15.5px", "17px", "18.5px"];
   const RANKS = [
     [0, "Triage Analyst"],
