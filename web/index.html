@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Threat Research R&amp;D</title>
+  <title>Valence</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
@@ -131,11 +132,14 @@
       align-items: center;
       gap: 8px;
     }
-    .brand-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 8px rgba(224, 159, 62, 0.55);
+    .brand-mark {
+      width: 19px; height: 19px;
+      flex-shrink: 0;
+      display: block;
     }
+    @keyframes v-bk { 0%,45% { opacity: 1; } 55%,90% { opacity: .2; } 100% { opacity: 1; } }
+    .v-bk { animation: v-bk 2.1s cubic-bezier(.4,0,.2,1) infinite; }
+    @media (prefers-reduced-motion: reduce) { .v-bk { animation: none; } }
     .hud-link {
       color: var(--muted);
       text-decoration: none;
@@ -860,7 +864,7 @@
 <header class="hud">
   <div class="hud-inner">
     <div class="hud-left">
-      <div class="brand" id="brandBtn"><span class="brand-dot"></span><span>Threat Research R&amp;D</span></div>
+      <div class="brand" id="brandBtn"><svg class="brand-mark" width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.2 6.8L10.8 12L5.2 17.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line class="v-bk" x1="13" y1="16.4" x2="19" y2="16.4" stroke="var(--accent, currentColor)" stroke-width="2.2" stroke-linecap="round"/><circle cx="17.2" cy="8.2" r="2" stroke="currentColor" stroke-width="1.5" opacity="0.6"/></svg><span>Valence</span></div>
       <span class="time-left article-only" id="timeLeft"></span>
     </div>
     <div class="hud-right">
@@ -1100,7 +1104,7 @@
     const section = idx !== -1 ? md.slice(idx + marker.length) : md;
     const entries = [];
     for (const line of section.split("\n")) {
-      const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[—–\-·]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
+      const m = line.match(/^\s*-\s*(?:\[[ xX]\]\s*)?(?:\*\*([^*]+)\*\*\s*[\u2014–\-·]\s*|\[(\d{4}-\d{2}-\d{2})\]\s+)\[([^\]]+)\]\((teardowns\/[^)]+)\)(.*)$/);
       if (!m) continue;
       const [, dateV6, dateV7, title, path, rest] = m;
       const minsMatch = rest.match(/~(\d+\s*min)/i);
@@ -1131,8 +1135,8 @@
 
     app.innerHTML = `
       <div class="idx-hero">
-        <h1>Research Teardowns</h1>
-        <p>Verbatim primary-source threat research with toggleable tradecraft notes, live artifacts, and in-browser decoding.</p>
+        <h1>Valence</h1>
+        <p>Verbatim primary-source threat research with toggleable tradecraft notes, live-checked prior art, counter-evidence, and primitive collisions.</p>
         <div class="rank-strip">
           <span class="rank-badge">★ ${escapeHtml(getRank(readCount))}</span>
           <span>·</span>
@@ -1153,7 +1157,7 @@
             <span class="row-title">${escapeHtml(it.title)}</span>
             <span class="row-meta">${escapeHtml([it.mins, it.docs].filter(Boolean).join(" · "))}</span>
           </div>
-        `).join("") : `<div class="empty">No teardowns yet.</div>`}
+        `).join("") : `<div class="empty">No entries yet.</div>`}
       </div>
     `;
 
@@ -1369,10 +1373,10 @@
       if (h1El) {
         let t = (h1El.textContent || "").trim();
         t = t.replace(/^Teardown:\s*/i, "");
-        t = t.replace(/\s+(?:\||·|—|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$/, "").trim();
+        t = t.replace(/\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$/, "").trim();
         h1El.textContent = t;
       }
-      // Convert legacy "* Primary Source: ... — Original Article" list into a clean eyebrow link
+      // Convert legacy "* Primary Source: ... - Original Article" list into a clean eyebrow link
       articleEl.querySelectorAll(":scope > ul").forEach(ul => {
         const li = ul.querySelector("li");
         const txt = (li?.textContent || "").trim();
@@ -1457,8 +1461,8 @@
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         let n;
         while ((n = walker.nextNode())) {
-          if (n.nodeValue && n.nodeValue.includes("—")) {
-            n.nodeValue = n.nodeValue.replace(/\s*—\s*/g, ": ");
+          if (n.nodeValue && n.nodeValue.includes("\u2014")) {
+            n.nodeValue = n.nodeValue.replace(/\s*\u2014\s*/g, ": ");
           }
         }
       });
@@ -1562,7 +1566,7 @@ let lang = m ? m[1].toLowerCase() : "";
       });
       articleEl.querySelectorAll("h2, h3").forEach(h => {
         const t = (h.textContent || "").trim();
-        const isWrap = /^(Key Terms Glossary|(?:1|2)\.\s*Primitive Transfer Bridge|(?:2|3)\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|(?:3|4|5)\.\s*Verified Sources)/i.test(t);
+        const isWrap = /^(Key Terms Glossary|Research Dossier & Master Thread|(?:1|2)\.\s*Primitive Transfer Bridge|(?:2|3)\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|(?:3|4|5)\.\s*Verified Sources)/i.test(t);
         if (!isWrap) return;
         const level = h.tagName;
         h.classList.add("suppl-block");

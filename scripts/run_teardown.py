@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Threat Research R&D Pipeline — v7 (Verbatim + Multi-Agent Beginner-Reader Loop)
+Valence Threat Research R&D Pipeline - v7 (Verbatim + Multi-Agent Beginner-Reader Loop)
 
 Research-grounded design:
   - Stage 0 (Python, zero LLM): Parses the primary article into immutable sections &
@@ -222,7 +222,7 @@ def has_broken_fence(md: str) -> bool:
 def _clean_doc_title(title: str) -> str:
     """Keeps Tavily doc titles short and readable (strips dumped page descriptions)."""
     t = re.sub(r"\s+", " ", (title or "")).strip()
-    for sep in (" ## ", " # ", " | ", " — ", " - Overview"):
+    for sep in (" ## ", " # ", " | ", " \u2014 ", " - Overview"):
         if sep in t:
             t = t.split(sep, 1)[0].strip()
     if len(t) > 70 and ". " in t:
@@ -417,15 +417,15 @@ def _guess_code_lang(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Stage 0 — Verbatim Parser (Pure Python, ZERO LLM)
+# Stage 0 - Verbatim Parser (Pure Python, ZERO LLM)
 # ---------------------------------------------------------------------------
 
 
 def _clean_article_title(raw_title: str) -> str:
     """Strip noisy blog site suffixes like ' | Wiz Blog' or ' · Embrace The Red'."""
     t = re.sub(r"\s+", " ", (raw_title or "").strip())
-    # Strip trailing " | Site", " · Site", " - Site", " — Site"
-    t = re.sub(r"\s+(?:\||·|—|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$", "", t).strip()
+    # Strip trailing " | Site", " · Site", " - Site", " em-dash Site"
+    t = re.sub(r"\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$", "", t).strip()
     return t or raw_title.strip()
 
 
@@ -521,7 +521,7 @@ def _inline_html_to_md(el: Tag) -> str:
 
 def _de_em_dash(text: str) -> str:
     """Replace em dashes in AI-generated text only (never used on verbatim source prose)."""
-    t = re.sub(r"\s*—\s*", ": ", text)
+    t = re.sub(r"\s*\u2014\s*", ": ", text)
     t = re.sub(r":\s*:", ":", t)
     return t
 
@@ -538,7 +538,7 @@ def extract_page_title(soup: BeautifulSoup, fallback_url: str) -> str:
         if t and t.lower().strip() not in generic and len(t) >= 3:
             return t
     if soup.title and soup.title.string:
-        t = soup.title.string.split("|")[0].split("—")[0].strip()
+        t = soup.title.string.split("|")[0].split("\u2014")[0].strip()
         if t:
             return t
     h1 = soup.find("h1")
@@ -1195,7 +1195,7 @@ def render_section_verbatim(section: Dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Stage 1 — Concept & Doc Scout (LLM + Tavily + Python Verifier)
+# Stage 1 - Concept & Doc Scout (LLM + Tavily + Python Verifier)
 # ---------------------------------------------------------------------------
 
 
@@ -1308,8 +1308,287 @@ def stage_1_scout_docs(
     return verified
 
 
+
+
 # ---------------------------------------------------------------------------
-# Stage 2 — Section-by-Section Annotator (LLM + Python Grounding Gate)
+# Stage 1.5 - Valence Research Dossier (Adaptive, Live-Verified, Null-Hypothesis)
+# ---------------------------------------------------------------------------
+
+PRIMITIVES_LOG_FILE = DATA_DIR / "primitives_log.json"
+
+_DOSSIER_SKIP_DOMAINS = (
+    "vertexaisearch.cloud.google.com",
+    "linkedin.com",
+    "facebook.com",
+    "instagram.com",
+    "tiktok.com",
+    "pinterest.com",
+    "x.com",
+    "twitter.com",
+)
+
+_CROSSPOST_DOMAINS = ("dev.to", "medium.com", "hashnode.dev", "substack.com")
+
+
+def load_primitives_log() -> List[Dict[str, str]]:
+    if not PRIMITIVES_LOG_FILE.exists():
+        return []
+    try:
+        data = json.loads(PRIMITIVES_LOG_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def append_primitives_log(entry: Dict[str, str]) -> None:
+    if not entry or not entry.get("primitive"):
+        return
+    PRIMITIVES_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    items = load_primitives_log()
+    norm_title = entry.get("title", "").strip().lower()
+    if any(x.get("title", "").strip().lower() == norm_title for x in items):
+        return
+    items.append(entry)
+    # Keep log compact and bounded to the last 200 teardowns
+    PRIMITIVES_LOG_FILE.write_text(
+        json.dumps(items[-200:], indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _check_url_live(url: str, timeout: int = 6) -> bool:
+    """Verify URL is live (not a stale cached 404/410) before citing it."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; Valence-ResearchBot/1.0; +https://github.com/0xHachikoma/threat-research-rnd)"
+    }
+    try:
+        r = requests.head(url, allow_redirects=True, timeout=timeout, headers=headers)
+        if r.status_code in (404, 410):
+            return False
+        if r.status_code in (403, 405) or r.status_code >= 500:
+            rg = requests.get(url, allow_redirects=True, timeout=timeout, stream=True, headers=headers)
+            status = rg.status_code
+            rg.close()
+            return status not in (404, 410) and status < 500
+        return r.status_code < 400
+    except requests.RequestException:
+        return False
+
+
+def _search_research_links(
+    tavily: TavilyClient,
+    query: str,
+    article_url: str,
+    angle: str,
+    seen_urls: Set[str],
+    max_keep: int = 2,
+) -> List[Dict[str, str]]:
+    """Run targeted Tavily search, prefer primary blogs over cross-posts, and check HTTP live status."""
+    candidates: List[Dict[str, str]] = []
+    article_norm = article_url.rstrip("/.,;").lower()
+    try:
+        res = tavily.search(query=query, max_results=6, search_depth="basic")
+    except Exception as exc:
+        print(f"[Stage 1.5] Tavily error ({angle}): {exc}")
+        return []
+
+    for item in res.get("results", []):
+        raw_url = _clean_doc_url(str(item.get("url") or ""))
+        if not raw_url or not raw_url.startswith("http"):
+            continue
+        url_norm = raw_url.rstrip("/.,;").lower()
+        if url_norm == article_norm or url_norm in seen_urls:
+            continue
+        netloc = urlparse(raw_url).netloc.lower()
+        if any(bad in netloc for bad in _DOSSIER_SKIP_DOMAINS):
+            continue
+        title = _clean_doc_title(str(item.get("title") or raw_url))
+        snippet = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()[:420]
+        if not snippet:
+            continue
+        is_crosspost = any(cp in netloc for cp in _CROSSPOST_DOMAINS)
+        candidates.append({
+            "angle": angle,
+            "title": title,
+            "url": raw_url,
+            "url_norm": url_norm,
+            "snippet": snippet,
+            "is_crosspost": "1" if is_crosspost else "0",
+        })
+
+    # Prefer original author sites over cross-post aggregators
+    candidates.sort(key=lambda x: x["is_crosspost"])
+
+    kept: List[Dict[str, str]] = []
+    for c in candidates:
+        if not _check_url_live(c["url"]):
+            print(f"[Stage 1.5] Dropped dead/404 link ({angle}): {c['url']}")
+            continue
+        seen_urls.add(c["url_norm"])
+        kept.append({
+            "angle": c["angle"],
+            "title": c["title"],
+            "url": c["url"],
+            "snippet": c["snippet"],
+        })
+        if len(kept) >= max_keep:
+            break
+    return kept
+
+
+def agent_1_5_classify_and_plan(
+    client: genai.Client,
+    article: Dict[str, Any],
+) -> Tuple[str, List[Dict[str, str]]]:
+    """Classify article shape and emit up to 4 targeted search queries (including counter-evidence)."""
+    outline_lines = []
+    for s in article["sections"][:10]:
+        snippet = re.sub(r"\s+", " ", s.get("prose_md", ""))[:160]
+        outline_lines.append(f"- {s['heading']}: {snippet}")
+    outline = "\n".join(outline_lines)
+
+    prompt = f"""You are a senior threat research mentor running Valence.
+First classify this article into ONE shape:
+- "novel_primitive" (reusable bug class, sandbox escape, auth bypass, protocol flaw)
+- "dfir_breach" (incident report, ransomware chain, post-exploitation tradecraft)
+- "supply_chain" (compromised package, CI/CD abuse, malicious dependency)
+- "cloud_roundup" (platform announcements, feature roundup, policy/architecture shift)
+
+Then propose 3 to 4 concrete web search queries (6-12 words each, no fluff):
+1. "prior_art": independent blogs/talks/tools tackling the exact same primitive (skip if cloud_roundup).
+2. "discovery_method": HOW researchers actually discover this class of issue (diffing, oracles, flag audits).
+3. "cross_domain": where this same failure pattern shows up in another domain (AWS/SaaS, AI/MCP, containers, macOS, Windows).
+4. "counter_evidence": where this technique fails, gets patched, or does NOT apply (negative search).
+
+Return JSON ONLY:
+{{"shape": "novel_primitive", "queries": [{{"angle": "prior_art", "query": "..."}}, ...]}}
+
+Title: {article['title']}
+Outline:
+{outline}
+"""
+    try:
+        raw = call_gemini(client, prompt, json_mode=True, temperature=0.2)
+        parsed = extract_json_payload(raw)
+        if isinstance(parsed, dict):
+            shape = str(parsed.get("shape") or "novel_primitive").strip().lower()
+            if shape not in ("novel_primitive", "dfir_breach", "supply_chain", "cloud_roundup"):
+                shape = "novel_primitive"
+            queries = []
+            for item in (parsed.get("queries") or [])[:4]:
+                if isinstance(item, dict) and item.get("query"):
+                    queries.append({
+                        "angle": str(item.get("angle") or "related").strip(),
+                        "query": str(item["query"]).strip()[:180],
+                    })
+            if queries:
+                return shape, queries
+    except Exception as exc:
+        print(f"[Stage 1.5] Shape/query planning fallback: {exc}")
+
+    base = re.sub(r"[^A-Za-z0-9\s-]", " ", article["title"]).strip()[:80]
+    return "novel_primitive", [
+        {"angle": "prior_art", "query": f"{base} security research"},
+        {"angle": "discovery_method", "query": f"how researchers find {base} methodology"},
+        {"angle": "counter_evidence", "query": f"{base} fix limitations bypass patched"},
+    ]
+
+
+def stage_1_5_build_research_dossier(
+    client: genai.Client,
+    tavily: TavilyClient,
+    article: Dict[str, Any],
+    allowed_urls: Set[str],
+) -> Tuple[str, Set[str], Optional[Dict[str, str]]]:
+    """Build adaptive Valence Research Dossier with strict [Verified]/[Hypothesis]/NONE rules."""
+    shape, queries = agent_1_5_classify_and_plan(client, article)
+    print(f"[Stage 1.5] Article shape: {shape} ({len(queries)} queries)")
+
+    seen_urls: Set[str] = set()
+    sources: List[Dict[str, str]] = []
+    if shape != "cloud_roundup":
+        for q in queries:
+            hits = _search_research_links(tavily, q["query"], article["url"], q["angle"], seen_urls, max_keep=2)
+            sources.extend(hits)
+            print(f"[Stage 1.5] {q['angle']}: {len(hits)} live source(s) for '{q['query'][:60]}'")
+    else:
+        print("[Stage 1.5] cloud_roundup shape: skipping forced prior-art spam.")
+
+    local_allowed = set(allowed_urls)
+    for src in sources:
+        local_allowed.add(src["url"].rstrip("/.,;"))
+
+    prior_log = load_primitives_log()[-25:]
+    log_block = "\n".join(
+        f"- [{x.get('date','')}] {x.get('title','')} ({x.get('shape','')}): {x.get('primitive','')}"
+        for x in prior_log
+    ) or "(empty log: first Valence entry)"
+
+    source_block = "\n".join(
+        f"[{i}] ({s['angle']}) {s['title']}\nURL: {s['url']}\nSnippet: {s['snippet']}"
+        for i, s in enumerate(sources, 1)
+    ) or "(no live external sources returned)"
+
+    outline = "\n".join(f"- {s['heading']}" for s in article["sections"][:12])
+    prompt = f"""You are a senior security researcher writing the Valence Research Dossier note.
+CRITICAL SCIENTIFIC RULES:
+1. Null-hypothesis first: EVERY block is OPTIONAL. If evidence is weak or forced (especially for cloud_roundup or brand-new incidents), OMIT that subsection completely instead of inventing filler.
+2. Never blend facts with guesses. Tag observed facts/retrieved claims as `[Verified]` and untested hunches as `[Hypothesis]`.
+3. Only report a `[Collision]` with `primitives_log.json` if there is a genuinely non-obvious structural match. Otherwise omit it completely.
+4. Zero em dashes anywhere (use commas, colons, or parentheses).
+5. Only link URLs from the verified sources list below. Never invent URLs.
+
+Article: {article['title']}
+Shape: {shape}
+Sections:
+{outline}
+
+Previous Valence primitives log:
+{log_block}
+
+Verified live external sources:
+{source_block}
+
+Output JSON ONLY with this exact schema:
+{{
+  "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Collision] Past Valence Link`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Connected Prior Art & References`). Never force empty sections.",
+  "log_entry": {{
+    "primitive": "1 concise sentence naming the underlying primitive or trust-boundary shift (empty string if none)",
+    "discovery_method": "short phrase on how the issue/pattern was found (empty string if N/A)",
+    "anomaly": "1 weird detail worth remembering (empty string if none)"
+  }}
+}}
+"""
+    dossier_md = ""
+    log_entry: Optional[Dict[str, str]] = None
+    try:
+        raw = call_gemini(client, prompt, json_mode=True, temperature=0.25)
+        parsed = extract_json_payload(raw)
+        if isinstance(parsed, dict):
+            dossier_md = str(parsed.get("dossier_md") or "").strip()
+            le = parsed.get("log_entry")
+            if isinstance(le, dict) and str(le.get("primitive") or "").strip():
+                log_entry = {
+                    "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                    "title": _clean_article_title(article["title"]),
+                    "shape": shape,
+                    "primitive": _de_em_dash(str(le.get("primitive") or "").strip())[:240],
+                    "discovery_method": _de_em_dash(str(le.get("discovery_method") or "").strip())[:160],
+                    "anomaly": _de_em_dash(str(le.get("anomaly") or "").strip())[:200],
+                }
+    except Exception as exc:
+        print(f"[Stage 1.5] Synthesis error: {exc}")
+        return "", local_allowed, None
+
+    if dossier_md:
+        dossier_md = _de_em_dash(strip_unverified_links(dossier_md, local_allowed))
+        if not dossier_md.startswith("## Research Dossier"):
+            dossier_md = "## Research Dossier & Master Thread\n\n" + dossier_md
+    return dossier_md, local_allowed, log_entry
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 - Section-by-Section Annotator (LLM + Python Grounding Gate)
 # ---------------------------------------------------------------------------
 
 
@@ -1435,9 +1714,9 @@ def agent_2_annotate_section(
 
 The original section is ALREADY shown verbatim right above your notes.
 
-CRITICAL RULE — ZERO PARAPHRASING:
+CRITICAL RULE - ZERO PARAPHRASING:
 - **NEVER restate, summarize, or re-explain facts already written clearly in English in the article** (dates, news alerts, attribution stories, who posted what, link lists, high-level prose).
-- If this section has NO concrete technical artifacts, Event IDs, processes, commands, flags, protocols, APIs, or code worth unpacking under the hood — output the exact token `SKIP_NOTES` and nothing else.
+- If this section has NO concrete technical artifacts, Event IDs, processes, commands, flags, protocols, APIs, or code worth unpacking under the hood, output the exact token `SKIP_NOTES` and nothing else.
 
 When the section DOES contain technical artifacts ({code_count} code block(s)), ONLY write knowledge that is **NOT** already in the article text:
 - **Under the hood:** Explain what each specific Event ID, process, flag, API, syscall, or log source actually IS and which exact field/behavior exposes the activity (e.g., for Windows PowerShell Event ID 600: it's Provider Lifecycle logging, its `HostApplication` field captures the invoked command line even if Script Block Logging 4104 isn't enabled, unlike 4688).
@@ -1445,7 +1724,7 @@ When the section DOES contain technical artifacts ({code_count} code block(s)), 
 - **Never forget / Go deeper:** One crisp rule-of-thumb worth memorizing, or a link from Verified Concept Docs JSON when directly relevant.
 
 VOICE RULES:
-- Start directly with the technical substance — NO preamble ("Here is...", "Here's the breakdown...", "Below is...").
+- Start directly with the technical substance - NO preamble ("Here is...", "Here's the breakdown...", "Below is...").
 - NEVER mention the reader's resume, background, or skill level ("for our macOS/SaaS teammate", etc.). Write sharp, authoritative, team-ready notes you could hand straight to junior analysts.
 - Cite `[Exact Title](Exact URL)` ONLY from Verified Concept Docs JSON below, and ONLY when discussing that doc's exact `concept`. NEVER invent URLs.
 - Keep it tight and dense (usually 3–6 sharp bullets, 80–260 words max).
@@ -1482,7 +1761,7 @@ Original Section (already shown verbatim above your notes):
 
 
 # ---------------------------------------------------------------------------
-# Stage 3 & 4 — Beginner-Reader Agent + Bounded Targeted Gap-Filler Loop
+# Stage 3 & 4 - Beginner-Reader Agent + Bounded Targeted Gap-Filler Loop
 # ---------------------------------------------------------------------------
 
 
@@ -1495,7 +1774,7 @@ def agent_3_beginner_reader(
 ) -> List[Dict[str, str]]:
     """
     Plays the reader's exact persona and asks concrete, actionable unanswered questions
-    keyed by section_id — routed to either "scout" (needs outside doc) or "annotator".
+    keyed by section_id, routed to either "scout" (needs outside doc) or "annotator".
     """
     bundle_parts: List[str] = []
     for s in sections:
@@ -1516,7 +1795,7 @@ def agent_3_beginner_reader(
 - Threat researcher (~4 YOE), AWS/SaaS background, personal macOS laptop, NOT a C/C++/Rust coder.
 
 This is Review Round {round_num}. Read each section + its Analyst Notes below.
-Identify **ONLY genuinely confusing, unexplained, or jargon-heavy gaps** where you would stop and ask *"Wait — what does that actually mean?"* or *"Why did the researcher do that step?"*.
+Identify **ONLY genuinely confusing, unexplained, or jargon-heavy gaps** where you would stop and ask *"Wait - what does that actually mean?"* or *"Why did the researcher do that step?"*.
 
 Rules:
 {("IMPORTANT (Round 1): Emit **3 to 5** sharp, genuinely useful questions covering non-obvious code syntax, OS mechanics, crypto nuances, or investigative leaps a non-C++/non-Rust threat researcher would actually pause on. Do NOT return [] on Round 1." if round_num == 1 else f"Emit at most {MAX_QUESTIONS_PER_ROUND} remaining concrete questions total (return [] ONLY if every gap is genuinely clear now).")}
@@ -1607,7 +1886,7 @@ Current Annotation (do not repeat it verbatim):
 
 
 # ---------------------------------------------------------------------------
-# Stage 5 — Companion & Lab Builder (LLM + CRITIC Deterministic Tool Gate)
+# Stage 5 - Companion & Lab Builder (LLM + CRITIC Deterministic Tool Gate)
 # ---------------------------------------------------------------------------
 
 
@@ -1740,7 +2019,7 @@ Article Overview:
 
 
 # ---------------------------------------------------------------------------
-# Stage 6 — Deterministic Markdown Assembler
+# Stage 6 - Deterministic Markdown Assembler
 # ---------------------------------------------------------------------------
 
 
@@ -1752,6 +2031,7 @@ def assemble_markdown(
     companion: Dict[str, str],
     gap_rounds_run: int,
     remaining_questions: int,
+    research_dossier_md: str = "",
 ) -> str:
     total_qa = sum(len(v) for v in qa_history.values())
     status_label = "Cleared" if remaining_questions == 0 else f"{remaining_questions} open after {gap_rounds_run} rounds"
@@ -1789,6 +2069,10 @@ def assemble_markdown(
     out.append("---")
     out.append(_de_em_dash(companion["closing_md"].strip()))
 
+    if research_dossier_md.strip():
+        out.append("---")
+        out.append(_de_em_dash(research_dossier_md.strip()))
+
     if verified_docs:
         src_lines = ["---", "## 3. Verified Sources & Further Reading"]
         for d in verified_docs:
@@ -1819,15 +2103,15 @@ def save_seen_urls(urls: List[str]) -> None:
 
 def get_previous_recall_block() -> str:
     if not TEARDOWNS_DIR.exists():
-        return "First teardown — no prior recall yet."
+        return "First teardown: no prior recall yet."
     files = sorted(TEARDOWNS_DIR.glob("*.md"), reverse=True)
     if not files:
-        return "First teardown — no prior recall yet."
+        return "First teardown: no prior recall yet."
     txt = files[0].read_text(encoding="utf-8")
     m = re.search(r"\*\*Today's 2 Questions:\*\*([\s\S]*?)(?:\n---\n|\n##\s+5\.|\Z)", txt)
     if m and m.group(1).strip():
         return m.group(1).strip()
-    return "First teardown — no prior recall yet."
+    return "First teardown: no prior recall yet."
 
 
 MAX_CANDIDATES_PER_RUN = 8
@@ -2107,6 +2391,12 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
     allowed_urls = extract_allowed_urls(target_url, verified_docs, article["source_urls"])
     print(f"[Stage 1] {len(verified_docs)} authoritative docs verified.")
 
+    print("[Stage 1.5] Building Valence Research Dossier (adaptive + live HTTP check)...")
+    research_dossier_md, allowed_urls, valence_log_entry = stage_1_5_build_research_dossier(
+        client, tavily, article, allowed_urls
+    )
+    print(f"[Stage 1.5] Dossier ready ({len(research_dossier_md)} chars).")
+
     print("[Stage 2] Annotating each immutable section...")
     annotations: Dict[str, str] = {}
     already_explained: List[str] = []
@@ -2183,7 +2473,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
             print(f"  [Post-Round {rnd}] Remaining open questions: {remaining_questions}")
 
     print("[Stage 5] Building companion sections & Mac Lab (with CRITIC tool gate)...")
-    prev_recall = get_previous_recall_block() if local_out is None else "First teardown — no prior recall yet."
+    prev_recall = get_previous_recall_block() if local_out is None else "First teardown: no prior recall yet."
     companion = agent_5_build_companion(client, article, verified_docs, allowed_urls, prev_recall)
 
     print("[Stage 6] Assembling final verbatim-annotated teardown...")
@@ -2195,6 +2485,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
         companion,
         gap_rounds_run=gap_rounds_run,
         remaining_questions=remaining_questions,
+        research_dossier_md=research_dossier_md,
     )
 
     if local_out is not None:
@@ -2213,6 +2504,10 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
     if target_url not in seen:
         seen.append(target_url)
     save_seen_urls(seen)
+
+    if valence_log_entry:
+        append_primitives_log(valence_log_entry)
+        print(f"[Valence] Appended primitive entry to {PRIMITIVES_LOG_FILE.name}")
     total_qa = sum(len(v) for v in qa_history.values())
     read_mins = max(1, round(article["prose_words"] / 225))
     update_readme_index(
