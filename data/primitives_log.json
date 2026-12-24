@@ -1,10 +1,1 @@
-[
-  {
-    "date": "2026-12-24",
-    "title": "Visual Studio Copilot and SSMS Remote Code Execution (CVE-2026-103572)",
-    "shape": "novel_primitive",
-    "primitive": "A path validation bypass exploiting Windows trailing dot resolution allows AI coding assistants to override protected configuration and MCP settings files.",
-    "discovery_method": "Security research into Copilot integrations within Visual Studio and SQL Server Management Studio",
-    "anomaly": "Appending a single trailing dot to a filename is sufficient to bypass validation checks on Windows."
-  }
-]
+[]
