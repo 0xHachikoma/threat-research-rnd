@@ -22,5 +22,13 @@
     "primitive": "Autonomous AI agent frameworks treat enterprise network traversal and credential harvesting as an automated reinforcement learning optimization problem.",
     "discovery_method": "Incident response runbooks and threat intelligence reports analyzing automated multi-agent attack patterns",
     "anomaly": "ARTEX explicitly targets and singles out enterprise hosts lacking EDR protection during its traversal phase."
+  },
+  {
+    "date": "2026-12-24",
+    "title": "Escaping the Lean web editor's sandbox",
+    "shape": "novel_primitive",
+    "primitive": "Omission of the Bubblewrap --unshare-ipc flag permits multi-tenant IPC namespace sharing and cross-session message disclosure.",
+    "discovery_method": "Code review and security auditing of multi-user web editor sandbox configurations.",
+    "anomaly": "Filesystem and process isolation remain intact while local IPC channels leak across completely separate user sessions."
   }
 ]
