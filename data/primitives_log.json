@@ -6,5 +6,13 @@
     "primitive": "A file path validation bypass via Windows trailing dot filename normalization allows AI coding assistants to write arbitrary configuration and Model Context Protocol files.",
     "discovery_method": "Security research auditing integrated AI developer tools and agent file write behaviors.",
     "anomaly": "Operating system path normalization nuances, such as trailing dots, continue to bypass application layer security filters designed to protect sensitive configuration files."
+  },
+  {
+    "date": "2026-12-24",
+    "title": "Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors",
+    "shape": "dfir_breach",
+    "primitive": "Watering hole style staging via lookalike high-profile media domains to distribute cross-platform backdoors.",
+    "discovery_method": "Sigma rule analysis and threat intelligence reporting",
+    "anomaly": "The operation masquerades malicious stagers as legitimate system binaries like DataExchangeHost outside of the System32 directory."
   }
 ]
