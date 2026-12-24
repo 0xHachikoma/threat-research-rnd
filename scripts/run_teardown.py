@@ -1611,6 +1611,24 @@ Output JSON ONLY with this exact schema:
         dossier_md = _de_em_dash(strip_unverified_links(dossier_md, local_allowed))
         if not dossier_md.startswith("## Research Dossier"):
             dossier_md = "## Research Dossier & Master Thread\n\n" + dossier_md
+        # Deterministically turn bare [N] citations into clickable verified links and attach cited sources
+        cited_nums: List[int] = []
+        if sources:
+            def _link_ref(m: re.Match) -> str:
+                n = int(m.group(1))
+                if 1 <= n <= len(sources):
+                    if n not in cited_nums:
+                        cited_nums.append(n)
+                    return f"[[{n}]]({sources[n - 1]['url']})"
+                return m.group(0)
+            dossier_md = re.sub(r"(?<!\[)\[(\d+)\](?!\()", _link_ref, dossier_md)
+            if "### Dossier Sources" not in dossier_md and "### Connected Prior Art" not in dossier_md:
+                refs_to_show = sorted(cited_nums) if cited_nums else list(range(1, min(len(sources), 6) + 1))
+                src_lines = [
+                    f"- [{n}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
+                    for n in refs_to_show
+                ]
+                dossier_md = dossier_md.rstrip() + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
     return dossier_md, local_allowed, log_entry
 
 
