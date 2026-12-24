@@ -56,12 +56,13 @@ from tavily import TavilyClient
 # Configuration
 # ---------------------------------------------------------------------------
 
-MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-helium").strip()
-FREE_MODEL_FALLBACKS = [
-    m for m in [MODEL_NAME, "gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
-    if m
-]
-FREE_MODEL_FALLBACKS = list(dict.fromkeys(FREE_MODEL_FALLBACKS))
+_ENV_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+MODEL_NAME = _ENV_MODEL or "gemini-3.5-flash-lite"
+if _ENV_MODEL:
+    # Pinned mode: stay on the chosen fast model and back off on RPM limits instead of switching to slow models
+    FREE_MODEL_FALLBACKS = [_ENV_MODEL]
+else:
+    FREE_MODEL_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-helium"]
 _LAST_ACTIVE_MODEL = ""
 _DEAD_MODELS_FILE = Path(os.environ.get("VALENCE_DEAD_MODELS_FILE", "/tmp/valence_dead_models.json"))
 
@@ -217,8 +218,10 @@ def call_gemini(
     if json_mode:
         cfg_kwargs["response_mime_type"] = "application/json"
     last_exc: Optional[Exception] = None
-    max_attempts = min(retries, 2)
-    candidates = [m for m in FREE_MODEL_FALLBACKS if m not in _DEAD_MODELS]
+    pinned = len(FREE_MODEL_FALLBACKS) == 1
+    max_attempts = 4 if pinned else min(retries, 2)
+    backoff_schedule = [15, 30, 60, 90]
+    candidates = FREE_MODEL_FALLBACKS if pinned else [m for m in FREE_MODEL_FALLBACKS if m not in _DEAD_MODELS]
     if not candidates:
         candidates = list(FREE_MODEL_FALLBACKS)
     for model_id in candidates:
@@ -248,13 +251,14 @@ def call_gemini(
                     break
                 if transient:
                     if attempt < max_attempts:
-                        wait = min(base_delay, 8)
+                        wait = backoff_schedule[min(attempt - 1, len(backoff_schedule) - 1)] if pinned else min(base_delay, 8)
                         print(f"[WARN] {model_id} transient error ({attempt}/{max_attempts}); sleeping {wait}s...", flush=True)
                         time.sleep(wait)
                     else:
-                        _DEAD_MODELS.add(model_id)
-                        _save_dead_models(_DEAD_MODELS)
-                        print(f"[WARN] {model_id} hit repeated rate/capacity limits; skipping for rest of run.", flush=True)
+                        if not pinned:
+                            _DEAD_MODELS.add(model_id)
+                            _save_dead_models(_DEAD_MODELS)
+                            print(f"[WARN] {model_id} hit repeated rate/capacity limits; skipping for rest of run.", flush=True)
                         break
                 else:
                     raise
@@ -1550,9 +1554,9 @@ def _is_recap_of_article(article_title: str, cand_title: str, cand_url: str) -> 
         return False
     cand_toks = _toks(cand_title)
     slug_toks = _toks(urlparse(cand_url).path.replace("-", " ").replace("_", " "))
-    if cand_toks and (len(art_toks & cand_toks) / len(art_toks)) >= 0.50:
+    if cand_toks and (len(art_toks & cand_toks) / len(art_toks)) >= 0.60:
         return True
-    if slug_toks and (len(art_toks & slug_toks) / len(art_toks)) >= 0.50:
+    if slug_toks and (len(art_toks & slug_toks) / len(art_toks)) >= 0.60:
         return True
     return False
 
@@ -1655,9 +1659,8 @@ def agent_1_5_classify_and_plan(
     body_parts = []
     total_chars = 0
     for s in article["sections"][:20]:
-        txt = re.sub(r"\s+", " ", s.get("prose_md", "")).strip()
-        code = " ".join(cb.get("code", "")[:300] for cb in s.get("code_blocks", [])[:2])
-        chunk = f"## {s['heading']}\n{txt}" + (f"\n[Code]: {code}" if code else "")
+        txt = render_section_verbatim(s).strip()
+        chunk = f"## {s['heading']}\n{txt}"
         if total_chars + len(chunk) > 6500:
             chunk = chunk[: max(0, 6500 - total_chars)]
         if chunk:
@@ -1758,7 +1761,7 @@ def stage_1_5_build_research_dossier(
     body_parts = []
     total_chars = 0
     for s in article["sections"][:20]:
-        txt = re.sub(r"\s+", " ", s.get("prose_md", "")).strip()
+        txt = render_section_verbatim(s).strip()
         chunk = f"## {s['heading']}\n{txt}"
         if total_chars + len(chunk) > 8000:
             chunk = chunk[: max(0, 8000 - total_chars)]
@@ -2669,29 +2672,68 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
     )
     print(f"[Stage 1.5] Dossier ready ({len(research_dossier_md)} chars).")
 
-    print("[Stage 2] Annotating each immutable section...")
+    print("[Stage 2] Annotating sections in batches (up to 6 per call)...")
     annotations: Dict[str, str] = {}
     already_explained: List[str] = []
-    for idx, sec in enumerate(article["sections"], 1):
-        print(f"  [{idx}/{len(article['sections'])}] Annotating '{sec['heading']}'...")
-        spine = _build_global_spine(article, idx - 1)
-        note = agent_2_annotate_section(
-            client,
-            sec,
-            verified_docs,
-            allowed_urls,
-            article["title"],
-            global_spine=spine,
-            already_explained=already_explained,
-        )
-        annotations[sec["id"]] = note
-        if note:
-            first_line = note.splitlines()[0].strip().lstrip("-* ")[:180]
-            terms = sorted(set(re.findall(r"`([A-Za-z0-9_.:/\\-]{4,48})`", note)))[:10]
-            lens_m = re.match(r"^\*\*(.+?):\*\*", first_line)
-            lens_tag = f" [lens: {lens_m.group(1)}]" if lens_m else ""
-            terms_tag = f" [covered: {', '.join(terms)}]" if terms else ""
-            already_explained.append(f"[{sec['heading']}]{lens_tag} {first_line}{terms_tag}")
+    batch_size = 6
+    sections_all = article["sections"]
+    allowed_list_str = "\n".join(f"- {u}" for u in sorted(allowed_urls)[:25]) or "(none)"
+    for b_start in range(0, len(sections_all), batch_size):
+        batch = sections_all[b_start : b_start + batch_size]
+        b_end = b_start + len(batch)
+        print(f"  [Batch {b_start + 1}-{b_end}/{len(sections_all)}] Annotating {len(batch)} section(s)...", flush=True)
+        batch_blocks = []
+        for s in batch:
+            body_txt = render_section_verbatim(s).strip()[:2200]
+            batch_blocks.append(f"### SECTION id=\"{s['id']}\" heading=\"{s['heading']}\"\n{body_txt}")
+        prior_str = "\n".join(already_explained[-12:]) or "(none yet)"
+        b_prompt = f"""You are a senior threat-research mentor annotating an article in Valence.
+Article: {article['title']}
+Already explained earlier (do NOT repeat these concepts):
+{prior_str}
+
+Allowed external URLs (only link URLs from this list; NEVER invent URLs):
+{allowed_list_str}
+
+For EACH section below, write 1 crisp, high-signal technical note (max 2-3 short lines, zero filler, zero em dashes) explaining the non-obvious mechanism, trust boundary, or failure mode. Return empty string "" for sections that need no annotation (e.g. generic intro, pure IOC tables, or vendor marketing).
+
+Return JSON ONLY mapping each exact section id to its note string:
+{{"<section_id>": "<markdown note or empty string>", ...}}
+
+Sections:
+""" + "\n\n".join(batch_blocks)
+        parsed_batch: Dict[str, Any] = {}
+        try:
+            raw_b = call_gemini(client, b_prompt, json_mode=True, temperature=0.2)
+            cand = extract_json_payload(raw_b)
+            if isinstance(cand, dict):
+                parsed_batch = cand
+        except Exception as exc:
+            print(f"  [Stage 2] Batch parse error ({exc}); falling back per-section...", flush=True)
+
+        for offset, sec in enumerate(batch):
+            if parsed_batch and sec["id"] in parsed_batch:
+                raw_note = _de_em_dash(str(parsed_batch.get(sec["id"]) or "").strip())
+                note = strip_unverified_links(raw_note, allowed_urls) if raw_note else ""
+            else:
+                spine = _build_global_spine(article, b_start + offset)
+                note = agent_2_annotate_section(
+                    client,
+                    sec,
+                    verified_docs,
+                    allowed_urls,
+                    article["title"],
+                    global_spine=spine,
+                    already_explained=already_explained,
+                )
+            annotations[sec["id"]] = note
+            if note:
+                first_line = note.splitlines()[0].strip().lstrip("-* ")[:180]
+                terms = sorted(set(re.findall(r"`([A-Za-z0-9_.:/\\-]{4,48})`", note)))[:10]
+                lens_m = re.match(r"^\*\*(.+?):\*\*", first_line)
+                lens_tag = f" [lens: {lens_m.group(1)}]" if lens_m else ""
+                terms_tag = f" [covered: {', '.join(terms)}]" if terms else ""
+                already_explained.append(f"[{sec['heading']}]{lens_tag} {first_line}{terms_tag}")
         time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
     print(f"[Stage 3 & 4] Running Beginner-Reader Loop (max {MAX_GAP_ROUNDS} rounds)...")
