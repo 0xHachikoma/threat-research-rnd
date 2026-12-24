@@ -1069,12 +1069,33 @@
   };
   applyPrefs();
 
+  function rebuildSectionNav() {
+    const articleEl = document.getElementById("articleBody");
+    const rail = document.getElementById("dotRail");
+    const jumpList = document.getElementById("jumpList");
+    if (!articleEl || !rail || !jumpList) return;
+    const hideNotes = articleEl.classList.contains("hide-notes");
+    sectionNodes = [...articleEl.querySelectorAll("h2, h3")].filter(h => {
+      if ((h.textContent || "").trim().length <= 1) return false;
+      if (hideNotes && h.closest(".suppl-block")) return false;
+      return true;
+    });
+    rail.innerHTML = sectionNodes.map((h, i) => `<button class="rail-dot" data-idx="${i}" type="button"><span>${escapeHtml(h.textContent.trim())}</span></button>`).join("");
+    jumpList.innerHTML = sectionNodes.map((h, i) => `<button class="jump-item" data-idx="${i}" type="button">${escapeHtml(h.textContent.trim())}</button>`).join("");
+    rail.querySelectorAll(".rail-dot").forEach(b => b.addEventListener("click", () => sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" })));
+    jumpList.querySelectorAll(".jump-item").forEach(b => b.addEventListener("click", () => {
+      sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" });
+      document.getElementById("jumpSheet").classList.remove("open");
+    }));
+  }
+
   const toggleNotes = () => {
     const next = !lsGet("rnd_show_notes", true);
     lsSet("rnd_show_notes", next);
     const art = document.getElementById("articleBody");
     if (art) art.classList.toggle("hide-notes", !next);
     applyPrefs();
+    rebuildSectionNav();
     updateProgress();
     toast(next ? "Analyst Notes: ON" : "Analyst Notes: OFF");
   };
@@ -1206,11 +1227,16 @@
   // Cross-article "Déjà Vu" Pattern Memory in localStorage
   function updateAndCheckDejaVu(path, title, artifacts) {
     const mem = lsGet("rnd_artifact_mem", {});
+    const livePaths = new Set((items || []).map(it => it.path));
+    for (const key of Object.keys(mem)) {
+      if (livePaths.size && !livePaths.has(key)) delete mem[key];
+    }
     const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])]
       .filter(t => !isSyntheticLab(t));
     const hits = new Map();
     for (const [otherPath, info] of Object.entries(mem)) {
       if (otherPath === path) continue;
+      if (info.title && title && info.title.trim().toLowerCase() === title.trim().toLowerCase()) continue;
       const shared = (info.terms || []).filter(t => flat.includes(t));
       if (shared.length) hits.set(otherPath, { title: info.title, shared: shared.slice(0, 4) });
     }
@@ -1584,17 +1610,8 @@ let lang = m ? m[1].toLowerCase() : "";
         if (!(h.textContent || "").trim()) h.remove();
       });
 
-      // Build desktop dot rail & mobile jump list
-      sectionNodes = [...articleEl.querySelectorAll("h2, h3")].filter(h => (h.textContent || "").trim().length > 1);
-      const rail = document.getElementById("dotRail");
-      const jumpList = document.getElementById("jumpList");
-      rail.innerHTML = sectionNodes.map((h, i) => `<button class="rail-dot" data-idx="${i}" type="button"><span>${escapeHtml(h.textContent.trim())}</span></button>`).join("");
-      jumpList.innerHTML = sectionNodes.map((h, i) => `<button class="jump-item" data-idx="${i}" type="button">${escapeHtml(h.textContent.trim())}</button>`).join("");
-      rail.querySelectorAll(".rail-dot").forEach(b => b.addEventListener("click", () => sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" })));
-      jumpList.querySelectorAll(".jump-item").forEach(b => b.addEventListener("click", () => {
-        sectionNodes[b.dataset.idx]?.scrollIntoView({ behavior: "smooth" });
-        document.getElementById("jumpSheet").classList.remove("open");
-      }));
+      // Build desktop dot rail & mobile jump list (synced with Notes ON/OFF)
+      rebuildSectionNav();
 
       // Extract Artifacts + Check Déjà Vu cross-article patterns
       currentArtifacts = extractArtifacts(articleEl.innerText || "", articleEl);
