@@ -14,5 +14,13 @@
     "primitive": "Cross-platform backdoor staging via fraudulent institutional portals impersonating trusted media and policy organizations.",
     "discovery_method": "Threat intelligence monitoring of active watering-hole campaigns",
     "anomaly": "Simultaneous targeting of both macOS and Windows operating systems using unified architectural lures."
+  },
+  {
+    "date": "2026-12-24",
+    "title": "ARTEX Detection Report",
+    "shape": "dfir_breach",
+    "primitive": "Autonomous agentic frameworks utilize state-tracking planners to chain web exploits, credential harvesting, and cloud pivots without hardcoded script dependencies.",
+    "discovery_method": "Incident response host artifact analysis and threat intelligence reporting",
+    "anomaly": "The framework maintains a persistent to-do list across wake-up cycles, advancing multi-step attack chains only when earlier steps successfully yield verified facts."
   }
 ]
