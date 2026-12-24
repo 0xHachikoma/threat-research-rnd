@@ -63,6 +63,7 @@ FREE_MODEL_FALLBACKS = [
 ]
 FREE_MODEL_FALLBACKS = list(dict.fromkeys(FREE_MODEL_FALLBACKS))
 _LAST_ACTIVE_MODEL = ""
+_DEAD_MODELS: Set[str] = set()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
 DATA_DIR = REPO_ROOT / "data"
@@ -195,8 +196,12 @@ def call_gemini(
     if json_mode:
         cfg_kwargs["response_mime_type"] = "application/json"
     last_exc: Optional[Exception] = None
-    for model_id in FREE_MODEL_FALLBACKS:
-        for attempt in range(1, min(retries, 3) + 1):
+    max_attempts = min(retries, 2)
+    candidates = [m for m in FREE_MODEL_FALLBACKS if m not in _DEAD_MODELS]
+    if not candidates:
+        candidates = list(FREE_MODEL_FALLBACKS)
+    for model_id in candidates:
+        for attempt in range(1, max_attempts + 1):
             try:
                 resp = client.models.generate_content(
                     model=model_id,
@@ -206,7 +211,7 @@ def call_gemini(
                 global _LAST_ACTIVE_MODEL
                 if _LAST_ACTIVE_MODEL != model_id:
                     _LAST_ACTIVE_MODEL = model_id
-                    print(f"[LLM] Active model: {model_id}")
+                    print(f"[LLM] Active model: {model_id}", flush=True)
                 return (resp.text or "").strip()
             except Exception as exc:
                 last_exc = exc
@@ -216,15 +221,17 @@ def call_gemini(
                     k in msg for k in ("429", "RESOURCE_EXHAUSTED", "503", "500", "UNAVAILABLE")
                 )
                 if not_found:
-                    print(f"[WARN] Model {model_id} unavailable on this key; trying next free-tier model...")
+                    _DEAD_MODELS.add(model_id)
+                    print(f"[WARN] Model {model_id} unavailable on this key; skipping for rest of run.", flush=True)
                     break
                 if transient:
-                    if attempt < min(retries, 3):
-                        wait = base_delay * attempt
-                        print(f"[WARN] {model_id} transient error ({attempt}/{min(retries, 3)}); sleeping {wait}s...")
+                    if attempt < max_attempts:
+                        wait = min(base_delay, 8)
+                        print(f"[WARN] {model_id} transient error ({attempt}/{max_attempts}); sleeping {wait}s...", flush=True)
                         time.sleep(wait)
                     else:
-                        print(f"[WARN] {model_id} hit repeated rate/capacity limits; falling back to next free-tier model...")
+                        _DEAD_MODELS.add(model_id)
+                        print(f"[WARN] {model_id} hit repeated rate/capacity limits; skipping for rest of run.", flush=True)
                         break
                 else:
                     raise
