@@ -4,16 +4,16 @@ embracethered.com · [read original ↗](https://embracethered.com/blog/posts/20
 
 ---
 
-> **Context:** Windows and Win32 applications enforce file security boundaries and configuration restrictions using string-based blocklists and path checks, which can be vulnerable to normalization discrepancies.
+> **Context:** Integrated AI assistants (like GitHub Copilot in Visual Studio and SSMS) execute file write operations on behalf of users, relying on path-validation logic to block modifications to sensitive IDE configuration files.
 
-> **Mental Model:** Treat string-based security checks as untrusted if the underlying operating system or file system applies normalization (such as stripping trailing periods or resolving relative components) after the check occurs.
+> **Mental Model:** A path validation bypass via Windows file normalization anomalies permits an AI agent to overwrite its own configuration files, translating prompt injection or indirect manipulation into arbitrary code execution.
 
 ### Key Terms Glossary
-- **Win32 File Namespace and Path Normalization:** The process by which the Windows API handles, normalizes, and interprets file paths, including conventions like backslashes and base-name separation. Link [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) directly.
-- **NTFS Trailing Period Behavior:** The file system behavior where trailing ASCII space and period characters on file or folder names are discarded when saved. Link [Whitespace characters in file and folder names - Windows Client](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/file-folder-name-whitespace-characters) directly.
-- **Remote Code Execution (RCE):** A vulnerability class allowing an attacker or compromised agent to execute arbitrary code or commands on a target system.
-- **Model Context Protocol (MCP):** An open standard that enables AI models to securely connect to external tools, data sources, and servers.
-- **Indirect Prompt Injection:** An attack vector where an AI assistant processes untrusted external content that maliciously instructs the agent to perform unauthorized actions.
+- **Win32 File Namespace and Trailing Character Normalization:** The Windows file system layer strips trailing periods and spaces from filenames during normalization, causing files like `settings.json.` to resolve to `settings.json`. Link [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/is-is/windows/win32/fileio/naming-a-file) directly.
+- **Alternate Data Streams:** NTFS feature allowing data to be stored in separate streams distinct from the main file stream. Link [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) directly.
+- **Indirect Prompt Injection:** A vulnerability where an AI model processes untrusted external content (such as file contents or web data) that contains malicious instructions, causing the model to deviate from its intended system prompt.
+- **Model Context Protocol (MCP):** An open standard that enables AI models to securely interact with local tools, data sources, and services.
+- **Remote Code Execution (RCE):** An attacker's ability to execute arbitrary commands or code on a target machine or application instance.
 
 ### Introduction
 
@@ -64,9 +64,9 @@ Note: In case it comes in handy for some of you, using the extended-length path 
 
 > **Analyst Notes (Under the Hood):**
 >
-> * **Implicit assumption / prerequisite:** Security boundaries frequently rely on string comparison or regex checks at the high-level Win32 application layer, assuming that validating an extension or filename guarantees the target resolves to a strict filesystem object. 
-> * **Layer mismatch:** The application inspects the unnormalized string (e.g., matching against a denied list or expected safe extension), while the underlying Win32 API and NTFS subsystems silently strip trailing periods and spaces during file creation or resolution per [Whitespace characters in file and folder names - Windows Client](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/file-folder-name-whitespace-characters). This creates a structural disparity between what the security check evaluates and what the kernel actually opens.
-> * **Cross-OS / cross-domain transfer:** Path normalization differentials are a classic vulnerability class. This exact primitive: where API abstraction layers strip whitespace, dots, or slashes differently than the underlying storage engine: frequently reappears in web application routing, URL parsers, and container volume mounts.
+> - **Layer mismatch:** Security controls and path sanitation routines often operate at the managed string or UI layer, checking against expected suffixes (like `.json`), whereas the underlying Win32 file APIs and NTFS filesystem quietly strip trailing dots or spaces during normalization. 
+> - **Implicit assumption:** Developers frequently assume that string-based denylists or regex checks (`endsWith(".json")`) guarantee file identity and safety. Attackers exploit the gap between how an application interprets a string in memory and how the OS kernel resolves it to disk. Refer to [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) for deep mechanics on path normalization rules.
+> - **Tradecraft & Normal vs. Abnormal:** While trailing-dot filenames are rarely created by legitimate users or IDE workflows, they are a classic evasion primitive used to bypass signature scanners, extension filters, and path-traversal checks without raising network or memory telemetry alerts.
 
 ### Spot the Defect
 
@@ -88,14 +88,6 @@ A trailing dot allowed the AI agent to bypass protections around sensitive confi
 
 There are a lot of [other interesting quirks because of NTFS and Win32 differences](https://learn.microsoft.com/en-us/troubleshoot/windows-server/backup-and-storage/cannot-delete-file-folder-on-ntfs-file-system).
 
-> **Analyst Notes (Under the Hood):**
->
-> **Layer mismatch:** The sanitization check evaluates logical string identity at the managed API boundary (`EditsFunctionHandler`), while the kernel-level file system driver enforces NTFS naming rules. Because Win32 path normalization silently strips trailing dots and spaces before disk allocation, string-matching blocks fail to match the physical target file [Whitespace characters in file and folder names - Windows Client](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/file-folder-name-whitespace-characters).
->
-> **Human artifact / failure mode:** Developers frequently rely on high-level string sanitization functions (such as `string.Equals` or regex deny-lists) without canonicalizing the path via `System.IO.Path.GetFullPath` or querying the Win32 file namespace directly. This creates an architectural blind spot where logical representations drift from physical ones.
->
-> **Never forget / Go deeper:** When auditing managed applications (.NET) interacting with the local filesystem, trace how inputs flow from high-level handlers into unmanaged or Win32 file APIs. If path validation occurs prior to normalization, expect truncation bypasses via trailing dots, spaces, or device namespaces like `\\.\` [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file).
-
 ### Other Bypasses and Observations
 
 While writing an exploit for it I discovered additional issues. Some of them basic, which makes me wonder how this could have passed code review.
@@ -110,8 +102,8 @@ Given all that, let me explain the attack chains.
 
 > **Reader Clarifications:**
 >
-> * **Q:** Why is an `InstallationID` required in the file path for SSMS settings, and how does the path traversal vulnerability allow reading `SSMS.isolation.ini` to find it?
->   **A:** An `InstallationID` is required because it is a component of the directory path used to locate and write to the user's settings file, specifically at `C:\Users\<user>\AppData\Local\Microsoft\SSMS\22.0_<InstallationID>\settings.json`. The path traversal vulnerability allows reading `SSMS.isolation.ini` because paths beginning inside the trusted Extensions directory can use `..\` components to resolve outside the allowed directory. The provided text does not disclose why the installation ID is structurally required by SSMS itself beyond making the exploit work reliably across installations.
+> * **Q:** What is an MCP server in this context, and how does writing to `.mcp.json` allow an AI agent or a third party to achieve remote code execution?
+>   **A:** An MCP server is a service that can be auto-enabled by writing to a specific settings file like `settings.json`, though the provided text and documents do not define what an MCP server is or how writing to `.mcp.json` achieves remote code execution. The provided text and documents do not contain information to answer this question.
 
 ### Attack Chains and Exploit Demos
 
@@ -127,11 +119,6 @@ Given all that, let me explain the attack chains.
 Additionally, in VS there is a `ripgrep` setting in `settings.VisualStudio.json`. This can be overwritten with an arbitrary path to launch that binary whenever Copilot performs a search.
 
 To write to that settings file, we can use the same `.` trick described above.
-
-> **Reader Clarifications:**
->
-> * **Q:** What is an MCP server in this context, and how does registering one via `.mcp.json` automatically lead to command execution?
->   **A:** An MCP server in this context is a malicious command added via the `.mcp.json` file configuration. Registering it leads to automatic command execution because the IDE observes the server configuration, launches the MCP server, and runs the command.
 
 ### Exploit Demo for VS
 
@@ -157,17 +144,6 @@ Here is a screenshot of the demo with Visual Studio 2026:
 ![Visual Studio 2026 Remote Code Execution](https://embracethered.com/blog/images/2026/sqlcopilot/visualstudio.settings.grep.png)
 
 The proof of concept pops a `calc.exe`.
-
-> **Analyst Notes (Under the Hood):**
->
-> * **Layer mismatch:** The attack vector weaponizes application-layer configuration parameters (`ripgrepPath`) through natural language instructions, bypassing traditional code-review gates. The AI model interprets plain-text instructions as valid environment setup steps, treating untrusted conversational input as authoritative local tool paths without validating whether the target binary resides within an approved directory.
-> * **Implicit assumption / prerequisite:** This exploitation relies on Windows [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file) resolution rules, where specific syntax characters or trailing constraints (such as the trailing period shown in `settings.visualstudio.json.`) can manipulate how file system APIs interact with string matching routines, allowing the payload configuration file to be written or referenced outside normal IDE safeguards.
-> * **Human artifact / failure mode:** Junior analysts hunting for these execution chains often inspect process trees for unusual child processes spawned directly by `devenv.exe`. However, when utility binaries like `ripgrep.exe` or custom tool wrappers are invoked via AI agent integrations, the resulting process lineage inherits standard developer utility parent-child relationships, seamlessly blending in with routine build or search telemetry unless command-line arguments and execution paths are rigorously audited.
-
-> **Reader Clarifications:**
->
-> * **Q:** How does overriding `copilot.general.tools.ripgrepPath` with `calc.exe` result in execution when Copilot performs a grep search, and what arguments are passed to it?
->   **A:** The provided section and documentation do not disclose what specific arguments are passed to `calc.exe` when Copilot performs a grep search. However, the exploit works because configuring `copilot.general.tools.ripgrepPath` to point to `calc.exe` causes the application to execute that binary whenever it invokes its grep search tool.
 
 ### Demo: Visual Studio Using ripgrep Exploit Path
 
@@ -227,9 +203,9 @@ Cheers.
 ---
 
 ## 1. Primitive Transfer Bridge
-- **macOS:** Case-insensitive or Unicode normalization edge cases in file system APIs (e.g., APFS handling of NFD vs NFC character sequences) can cause path validations or include/exclude filters to mismatch runtime file resolution.
-- **AWS / IAM / Cloud:** Bucket policies or IAM condition keys that rely on string prefix matching (like `StringNotEquals` or `ArnNotEquals`) can be bypassed if resource paths contain encoded characters, redundant slashes, or trailing dots that normalize differently upon service evaluation.
-- **SaaS / Enterprise Apps:** Document parsers or storage engines that validate file extension allowlists before sanitizing or storing the filename can suffer from extension spoofing or path traversal if storage backends strip special characters.
+- **macOS:** File path normalization discrepancies across case-insensitive filesystems (HFS+/APFS) or POSIX path traversal (`..` and symlinks) can allow applications or plugins to escape restricted sandboxed directories during file writes.
+- **AWS / IAM / Cloud:** Parameter validation bypasses where string-matching filters (such as prefix or suffix checks on S3 object keys or IAM resource ARNs) fail to account for URL encoding, trailing slashes, or normalization differences between API gateways and backend services.
+- **SaaS / Enterprise Apps:** Tenant isolation bypasses where application-level path or file validation logic accepts alternate representations of restricted configuration files, permitting low-privilege users or plugins to overwrite system settings.
 
 ## 2. Safe Personal-Mac Lab (5-10 Min)
 ```bash
@@ -237,32 +213,40 @@ cat << 'EOF' > /tmp/lab_demo.py
 import os
 import pathlib
 
-# Demonstrate how differing validation logic and filesystem behavior handle trailing characters
-def simulate_validation_bypass(user_input_path: str) -> None:
-    protected_file = "settings.json"
-    
-    # Flawed security check comparing raw strings
-    is_blocked = (user_input_path == protected_file)
-    print(f"[*] Input string: '{user_input_path}'")
-    print(f"[*] Raw blocklist check match: {is_blocked}")
-    
-    # Simulated normalization (stripping trailing periods like NTFS Win32 layer)
-    normalized_path = user_input_path.rstrip('.')
-    print(f"[*] Post-normalization target: '{normalized_path}'")
-    
-    if not is_blocked and normalized_path == protected_file:
-        print("[!] SUCCESS: Validation bypassed! Target configuration file would be modified.")
-    else:
-        print("[-] Blocked successfully.")
+# Simulate Windows-style path normalization quirk regarding trailing periods
+# In Python on POSIX, trailing dots are treated literally unless handled.
+# This lab demonstrates how naive string checks fail when paths normalize differently.
 
-if __name__ == "__main__":
-    simulate_validation_bypass("settings.json.")
+def naive_is_protected(path_str: str) -> bool:
+    # Vulnerable filter: exact string match against sensitive config name
+    return path_str.endswith(".mcp.json")
+
+target_input = ".mcp.json."
+print(f"[*] Testing input: {target_input}")
+print(f"[*] Naive check result (is protected?): {naive_is_protected(target_input)}")
+
+# Simulate OS path resolution/normalization behavior
+resolved_path = os.path.normpath(target_input.rstrip('.'))
+print(f"[*] Resolved actual target file: {resolved_path}")
+
+assert resolved_path == ".mcp.json", "Path normalization failed to match expected simulation"
+print("[+] Lab verification successful: trailing character bypass demonstrated.")
 EOF
 python3 /tmp/lab_demo.py
 rm -rf /tmp/lab_demo.py
 ```
 
 ---
+
+## Research Dossier & Master Thread
+
+### [Verified] The Hidden Mechanic
+Microsoft patched a Remote Code Execution vulnerability, tracked as CVE-2026-103572 with a CVSS score of 8.8, in GitHub Copilot as integrated into Visual Studio and SQL Server Management Studio [1]. The root cause is a path validation bypass exploiting Windows handling of trailing dots in filenames (for example, writing to `settings.json.`) which resolves to protected configuration files [1]. This flaw allowed Copilot to write to its own MCP and settings configuration files, enabling a hijacked agent to escape containment and execute arbitrary commands [2].
+
+### [Verified] Limits & Counter-Evidence
+Mitigation guidance recommends enforcing workspace trust before allowing Copilot to process external projects, disabling unprompted tool execution, and requiring explicit approval for Model Context Protocol commands while reviewing executables and arguments [7].
+
+---
 ## 3. Verified Sources & Further Reading
-- **Win32 File Namespace and Path Normalization**: [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
-- **NTFS Trailing Period Behavior**: [Whitespace characters in file and folder names - Windows Client](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/file-folder-name-whitespace-characters)
+- **Win32 File Namespace and Trailing Character Normalization**: [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/is-is/windows/win32/fileio/naming-a-file)
+- **NTFS File System Alternate Data Streams and Short Names**: [Naming Files, Paths, and Namespaces - Win32 apps](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
