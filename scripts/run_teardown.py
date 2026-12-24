@@ -1714,16 +1714,22 @@ Output JSON ONLY with this exact schema:
                 return " ".join(out_parts) if out_parts else m.group(0)
             dossier_md = re.sub(r"(?<!\[)\[(\d+(?:\s*,\s*\d+)*)\](?!\()", _link_ref, dossier_md)
             refs_to_show = sorted(cited_nums) if cited_nums else list(range(1, min(len(sources), 8) + 1))
+            # Remap sparse citations (e.g. [1,2,3,6,7,8]) sequentially to [1..N]
+            remap = {old_n: new_n for new_n, old_n in enumerate(refs_to_show, 1)}
+            def _remap_pill(m: re.Match) -> str:
+                old_n = int(m.group(1))
+                return f"[[{remap.get(old_n, old_n)}]]({m.group(2)})"
+            dossier_md = re.sub(r"\[\[(\d+)\]\]\((https?://[^\s)]+)\)", _remap_pill, dossier_md)
             missing_refs = [n for n in refs_to_show if sources[n - 1]["url"] not in dossier_md]
             if "### Dossier Sources" not in dossier_md and "### Connected Prior Art" not in dossier_md:
                 src_lines = [
-                    f"- [{n}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
+                    f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
                     for n in refs_to_show
                 ]
                 dossier_md = dossier_md.rstrip() + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
             elif missing_refs:
                 src_lines = [
-                    f"- [{n}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
+                    f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
                     for n in missing_refs
                 ]
                 dossier_md = dossier_md.rstrip() + "\n" + "\n".join(src_lines)

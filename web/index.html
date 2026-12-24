@@ -1039,6 +1039,25 @@
     /* Tighten pill spacing */
     .prose a.cite-pill { margin: 0 1px !important; padding: 1px 5px !important; font-size: 10px !important; }
 
+  
+    /* Fix visual heading hierarchy: main article sections lead, appendix sections sit slightly quieter */
+    .prose > h3:not(.suppl-block) {
+      font-size: 21px !important;
+      line-height: 1.3 !important;
+      letter-spacing: -0.015em;
+      font-weight: 650 !important;
+      margin: 34px 0 12px !important;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .prose > h2.suppl-block {
+      font-size: 18px !important;
+      line-height: 1.3 !important;
+      font-weight: 650 !important;
+      margin-top: 38px !important;
+    }
+    .prose pre { padding: 14px 16px !important; }
+
   </style>
 </head>
 <body class="view-index">
@@ -1969,6 +1988,41 @@ let lang = m ? m[1].toLowerCase() : "";
           cur = cur.nextElementSibling;
         }
       });
+
+      
+      // Strip leaked prompt directive phrases like "Link ... directly." from rendered text nodes
+      const walker = document.createTreeWalker(articleEl, NodeFilter.SHOW_TEXT);
+      let tnode;
+      while ((tnode = walker.nextNode())) {
+        if (tnode.nodeValue && /Link .+ directly\.?/i.test(tnode.nodeValue)) {
+          tnode.nodeValue = tnode.nodeValue.replace(/\s*Link [^.\n]{3,90} directly\.?/gi, "");
+        }
+      }
+      // Sequentially renumber sparse .cite-pill citations ([1],[2],[3],[6],[7],[8] -> [1..6]) and sync Dossier Sources
+      const seenPillNums = new Map();
+      articleEl.querySelectorAll("a.cite-pill").forEach(a => {
+        const m = (a.textContent || "").trim().match(/^\[(\d+)\]$/);
+        if (!m) return;
+        const oldN = m[1];
+        if (!seenPillNums.has(oldN)) seenPillNums.set(oldN, String(seenPillNums.size + 1));
+      });
+      if (seenPillNums.size > 0) {
+        articleEl.querySelectorAll("a.cite-pill").forEach(a => {
+          const m = (a.textContent || "").trim().match(/^\[(\d+)\]$/);
+          if (m && seenPillNums.has(m[1])) a.textContent = "[" + seenPillNums.get(m[1]) + "]";
+        });
+        articleEl.querySelectorAll(".dossier-sources-list li").forEach((li, idx) => {
+          const ns = li.querySelector(".src-num");
+          if (ns) ns.textContent = "[" + (idx + 1) + "]";
+          const lk = li.querySelector("a");
+          if (lk) {
+            const raw = (lk.textContent || "").trim();
+            if (raw === raw.toLowerCase() && raw.includes(" ")) {
+              lk.textContent = raw.replace(/\b\w/g, c => c.toUpperCase());
+            }
+          }
+        });
+      }
 
       // Build desktop dot rail & mobile jump list (synced with Notes ON/OFF)
       rebuildSectionNav();
