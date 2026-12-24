@@ -59,3 +59,4 @@ When documenting an original or undiscovered finding, use this 7-part structure:
 ## Teardown Index
 
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-24** · [Escaping the Lean web editor's sandbox](teardowns/2026-12-24-escaping-the-lean-web-editor-s-sandbox.md) · ~4 min · 2 docs · 2 Q&As

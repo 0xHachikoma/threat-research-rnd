@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "date": "2026-12-24",
+    "title": "Escaping the Lean web editor's sandbox",
+    "shape": "novel_primitive",
+    "primitive": "Omission of the --unshare-ipc flag in Bubblewrap sandbox configurations leading to shared IPC namespaces across isolated user sessions.",
+    "discovery_method": "Patch the Planet security campaign and technical audit of web editor sandbox boundaries.",
+    "anomaly": "The vulnerability stems entirely from a missing command-line flag in a construction-kit sandbox tool rather than memory corruption or logic flaws."
+  }
+]
