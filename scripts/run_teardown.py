@@ -249,6 +249,12 @@ def call_gemini(
                     _save_dead_models(_DEAD_MODELS)
                     print(f"[WARN] Model {model_id} unavailable on this key; skipping for rest of run.", flush=True)
                     break
+                daily_exhausted = any(
+                    k in msg.lower()
+                    for k in ("per day", "perday", "generaterequestsperday", "daily quota", "daily limit")
+                )
+                if daily_exhausted:
+                    raise RuntimeError(f"Daily free-tier quota exhausted for {model_id}: {msg[:240]}")
                 if transient:
                     if attempt < max_attempts:
                         wait = backoff_schedule[min(attempt - 1, len(backoff_schedule) - 1)] if pinned else min(base_delay, 8)
@@ -1571,7 +1577,7 @@ def _links_back_to_article(cand_url: str, article_url: str) -> bool:
         resp = requests.get(cand_url, headers=HTTP_HEADERS, timeout=8, allow_redirects=True)
         if resp.status_code >= 400 or "html" not in resp.headers.get("Content-Type", "").lower():
             return False
-        body = resp.text[:150000].lower()
+        body = resp.text.lower()
         if art_clean in body:
             return True
         art_host = urlparse(art_clean).netloc.replace("www.", "")
@@ -1636,15 +1642,16 @@ def _search_research_links(
         if not _check_url_live(c["url"]):
             print(f"[Stage 1.5] Dropped dead/404 link ({angle}): {c['url']}")
             continue
-        if _links_back_to_article(c["url"], article_url):
-            print(f"[Stage 1.5] Dropped backlink recap ({angle}): {c['url']}")
-            continue
+        cites_original = _links_back_to_article(c["url"], article_url)
+        if cites_original:
+            print(f"[Stage 1.5] Tagged source as citing original article ({angle}): {c['url']}")
         seen_urls.add(c["url_norm"])
         kept.append({
             "angle": c["angle"],
             "title": c["title"],
             "url": c["url"],
             "snippet": c["snippet"],
+            "cites_original": "yes" if cites_original else "no",
         })
         if len(kept) >= max_keep:
             break
@@ -1753,10 +1760,12 @@ def stage_1_5_build_research_dossier(
         for x in prior_log
     ) or "(empty log: first Valence entry)"
 
-    source_block = "\n".join(
-        f"[{i}] ({s['angle']}) {s['title']}\nURL: {s['url']}\nSnippet: {s['snippet']}"
+    orig_line = f"[0] (original_article) {article['title']}\nURL: {article['url']}\n(Use [0] for ALL facts taken directly from this article itself.)"
+    ext_lines = [
+        f"[{i}] ({s['angle']}, cites_original={s.get('cites_original', 'no')}) {s['title']}\nURL: {s['url']}\nSnippet: {s['snippet']}"
         for i, s in enumerate(sources, 1)
-    ) or "(no live external sources returned)"
+    ]
+    source_block = "\n".join([orig_line] + ext_lines) if ext_lines else orig_line
 
     body_parts = []
     total_chars = 0
@@ -1778,6 +1787,9 @@ CRITICAL SCIENTIFIC RULES:
 3. Only report a `[Collision]` with `primitives_log.json` if there is a genuinely non-obvious structural match. Otherwise omit it completely.
 4. Zero em dashes anywhere (use commas, colons, or parentheses).
 5. Only link URLs from the verified sources list below. Never invent URLs.
+6. NEVER cite an external source [1..N] for a fact that comes from the original article itself. Use [0] for original-article facts.
+7. Treat any translated or news-rewrite page that simply retells the original campaign/article (especially cites_original=yes with no new technical data) as a REWRITE. Do NOT cite rewrites as independent prior art.
+8. Strict counter-evidence relevance: ONLY include a source in `Limits & Counter-Evidence` if it explicitly discusses the SAME technique, runtime, or platform (e.g. do NOT cite a Go evasion guide for a .NET NativeAOT binary). If none qualifies, omit `Limits & Counter-Evidence`.
 
 Article: {article['title']}
 Shape: {shape}
@@ -1793,6 +1805,7 @@ Verified live external sources:
 Output JSON ONLY with this exact schema:
 {{
   "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Verified] Discovery Playbook`, `### [Verified] Cross-Domain Transfer`, `### [Collision] Past Valence Link`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Dossier Sources`). Include concrete flags/commands/checks in Discovery Playbook and 2-3 sibling domains (e.g. containers, macOS, cloud/SaaS, AI agents) in Cross-Domain Transfer whenever supported by the sources. Cite sources strictly as single bracketed numbers like [1] [2] (NOT [1, 2]). Never force empty sections.",
+  "source_labels": {{"1": "primary|independent|rewrite"}},
   "log_entry": {{
     "primitive": "1 concise sentence naming the underlying primitive or trust-boundary shift (empty string if none)",
     "discovery_method": "short phrase on how the issue/pattern was found (empty string if N/A)",
@@ -1807,6 +1820,7 @@ Output JSON ONLY with this exact schema:
         parsed = extract_json_payload(raw)
         if isinstance(parsed, dict):
             dossier_md = str(parsed.get("dossier_md") or "").strip()
+            src_labels = parsed.get("source_labels") if isinstance(parsed.get("source_labels"), dict) else {}
             le = parsed.get("log_entry")
             if isinstance(le, dict) and str(le.get("primitive") or "").strip():
                 log_entry = {
@@ -1838,7 +1852,9 @@ Output JSON ONLY with this exact schema:
                 nums = [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]
                 out_parts = []
                 for n in nums:
-                    if 1 <= n <= len(sources):
+                    if n == 0:
+                        out_parts.append(f"[[0]]({article['url']})")
+                    elif 1 <= n <= len(sources):
                         if n not in cited_nums:
                             cited_nums.append(n)
                         out_parts.append(f"[[{n}]]({sources[n - 1]['url']})")
@@ -1853,10 +1869,14 @@ Output JSON ONLY with this exact schema:
                 old_n = int(m.group(1))
                 return f"[[{remap.get(old_n, old_n)}]]({m.group(2)})"
             dossier_md = re.sub(r"\[\[(\d+)\]\]\((https?://[^\s)]+)\)", _remap_pill, dossier_md)
-            src_lines = [
-                f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
-                for n in refs_to_show
-            ]
+            src_lines = []
+            for n in refs_to_show:
+                lbl = str(src_labels.get(str(n)) or "").strip().lower()
+                if lbl not in ("primary", "independent", "rewrite"):
+                    lbl = "cites-original" if sources[n - 1].get("cites_original") == "yes" else sources[n - 1]["angle"]
+                src_lines.append(
+                    f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({lbl})"
+                )
             dossier_md = dossier_md + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
     return dossier_md, local_allowed, log_entry
 
@@ -2684,18 +2704,27 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
         print(f"  [Batch {b_start + 1}-{b_end}/{len(sections_all)}] Annotating {len(batch)} section(s)...", flush=True)
         batch_blocks = []
         for s in batch:
-            body_txt = render_section_verbatim(s).strip()[:2200]
+            body_txt = render_section_verbatim(s).strip()[:12000]
             batch_blocks.append(f"### SECTION id=\"{s['id']}\" heading=\"{s['heading']}\"\n{body_txt}")
         prior_str = "\n".join(already_explained[-12:]) or "(none yet)"
+        docs_ctx = "\n".join(
+            f"- {d['concept']}: {d['title']} ({d['url']})\n  Snippet: {d.get('snippet', '')[:280]}"
+            for d in verified_docs
+        ) or "(none)"
         b_prompt = f"""You are a senior threat-research mentor annotating an article in Valence.
 Article: {article['title']}
 Already explained earlier (do NOT repeat these concepts):
 {prior_str}
 
+Verified Official Docs (use these snippets for grounding):
+{docs_ctx}
+
 Allowed external URLs (only link URLs from this list; NEVER invent URLs):
 {allowed_list_str}
 
-For EACH section below, write 1 crisp, high-signal technical note (max 2-3 short lines, zero filler, zero em dashes) explaining the non-obvious mechanism, trust boundary, or failure mode. Return empty string "" for sections that need no annotation (e.g. generic intro, pure IOC tables, or vendor marketing).
+For EACH section below, write 1 crisp, high-signal technical note (max 2-3 short lines, zero filler, zero em dashes) explaining the non-obvious mechanism, trust boundary, or failure mode.
+GROUNDING RULE: If a technical claim is NOT directly backed by the section text or the verified doc snippets above, append `(general reasoning, verify)` at the end of that claim.
+Return empty string "" for sections that need no annotation (e.g. generic intro, pure IOC tables, or vendor marketing).
 
 Return JSON ONLY mapping each exact section id to its note string:
 {{"<section_id>": "<markdown note or empty string>", ...}}

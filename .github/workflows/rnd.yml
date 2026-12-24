@@ -50,28 +50,35 @@ jobs:
           raw = os.environ.get("MANUAL_URLS", "")
           urls = [u.strip() for u in re.split(r"[\s,]+", raw) if u.strip()]
           failed = 0
+          push_failed = 0
           def commit_progress(label):
               st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
               if not st.stdout.strip():
-                  return
+                  return True
               subprocess.run(["git", "add", "-A", "teardowns/", "data/", "README.md"], check=False)
               subprocess.run(["git", "commit", "-m", f"chore(rnd): add vetted threat research teardown ({label})"], check=False)
               for attempt in (1, 2, 3):
                   r1 = subprocess.run(["git", "pull", "--rebase", "origin", "main"])
                   r2 = subprocess.run(["git", "push"])
                   if r1.returncode == 0 and r2.returncode == 0:
-                      return
+                      return True
                   time.sleep(attempt * 3)
+              print(f"[ERROR] Push failed for {label} after 3 attempts.", flush=True)
+              return False
           for i, url in enumerate(urls, 1):
               print(f"\n=== [{i}/{len(urls)}] {url} ===", flush=True)
               env = os.environ.copy()
               env["MANUAL_URL"] = url
               rc = subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], env=env).returncode
               if rc == 0:
-                  commit_progress(f"{i}/{len(urls)}")
+                  if not commit_progress(f"{i}/{len(urls)}"):
+                      push_failed += 1
               else:
                   print(f"[WARN] Non-zero exit ({rc}) for {url}", flush=True)
                   failed += 1
+          if push_failed:
+              print(f"[ERROR] {push_failed} per-article push(es) failed.", flush=True)
+              sys.exit(1)
           if failed and failed == len(urls):
               sys.exit(1)
           EOF
