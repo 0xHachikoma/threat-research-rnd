@@ -489,18 +489,40 @@ def _inline_html_to_md(el: Tag) -> str:
                     parts.append(f"`{inner}`")
             return
         if name in ("strong", "b"):
-            inner = node.get_text("", strip=True)
+            sub: List[str] = []
+            saved = parts[:]
+            parts.clear()
+            for child in node.children:
+                walk(child)
+            sub = parts[:]
+            parts.clear()
+            parts.extend(saved)
+            inner = re.sub(r"[ \t\r\n]+", " ", "".join(sub)).strip()
             if inner:
                 parts.append(f"**{inner}**")
             return
         if name in ("em", "i"):
-            inner = node.get_text("", strip=True)
+            saved = parts[:]
+            parts.clear()
+            for child in node.children:
+                walk(child)
+            sub = parts[:]
+            parts.clear()
+            parts.extend(saved)
+            inner = re.sub(r"[ \t\r\n]+", " ", "".join(sub)).strip()
             if inner:
                 parts.append(f"*{inner}*")
             return
         if name == "a":
             href = (node.get("href") or "").strip()
-            inner = node.get_text("", strip=True)
+            saved = parts[:]
+            parts.clear()
+            for child in node.children:
+                walk(child)
+            sub = parts[:]
+            parts.clear()
+            parts.extend(saved)
+            inner = re.sub(r"[ \t\r\n]+", " ", "".join(sub)).strip()
             if inner and href.startswith(("http://", "https://")):
                 parts.append(f"[{inner}]({href})")
             elif inner:
