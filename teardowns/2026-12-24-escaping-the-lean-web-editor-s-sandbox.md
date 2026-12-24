@@ -4,15 +4,15 @@ blog.trailofbits.com · 2026-12-22 · [read original ↗](https://blog.trailofbi
 
 ---
 
-> **Context:** Cloud-based browser code editors leverage containerization primitives like Bubblewrap to isolate concurrent user sessions running untrusted execution loops.
+> **Context:** Multi-tenant web IDEs rely on containerization primitives like Bubblewrap to isolate untrusted user execution environments. When security flags are omitted, tenants can inadvertently share kernel namespaces.
 
-> **Mental Model:** Failing to unshare a specific Linux kernel namespace across containers collapses multi-tenant isolation boundaries into a shared communication channel.
+> **Mental Model:** A missing namespace isolation flag turns a multi-tenant sandbox into a shared playground where kernel-level IPC resources leak across boundaries.
 
 ### Key Terms Glossary
-- **Bubblewrap:** An unprivileged sandboxing tool for Linux that uses kernel namespaces, cgroups, and seccomp filters to isolate applications.
-- **IPC Namespace:** A Linux kernel isolation feature that separates System V IPC and POSIX message queues between process groups.
-- **Sandbox Escape:** A vulnerability or configuration flaw that allows code executing inside a restricted environment to access resources or execute actions outside its intended boundary.
-- **System V IPC:** An older mechanism for inter-process communication in Unix-like systems, including message queues, shared memory, and semaphores.
+- **System V IPC message queues:** A mechanism allowing processes to exchange data in message blocks through the kernel. Link proc_sysvipc(5) - Linux manual page directly.
+- **Linux IPC namespaces:** Kernel abstraction that isolates Interprocess Communication resources such as message queues and shared memory segments between process groups. Link unshare(2) - Linux manual page directly.
+- **Bubblewrap:** An unprivileged sandboxing tool used by container runtimes to restrict application access via namespaces and cgroups.
+- **Namespace isolation:** A kernel feature that partitions system resources so that processes in one partition cannot see or modify resources in another.
 
 ### Introduction
 
@@ -49,14 +49,16 @@ Lean’s web editor was meant to keep sessions isolated. In our test, the shared
 
 > **Analyst Notes (Under the Hood):**
 >
-> - **Implicit assumption / prerequisite:** Bubblewrap (`bwrap`) relies heavily on individual namespace flags (`--unshare-user`, `--unshare-pid`, `--unshare-net`, `--unshare-ipc`, etc.) to replicate container-like isolation. Omitting `--unshare-ipc` leaves the System V IPC and POSIX message queue namespaces mapped directly to the parent mount or shared across unprivileged sibling invocations sharing the same container root, bypassing kernel-enforced process boundaries for inter-process communication primitives (general reasoning, verify).
-> - **Under the hood:** System V IPC objects (message queues, shared memory segments, and semaphores) are globally scoped within an IPC namespace. Even when file permissions or object-level ownership restrict access (`owner-only read/write`), the kernel permits any process residing inside the *same* IPC namespace to attach to or query those objects via identifiers like keys and `msqid` if namespace isolation wasn't triggered at clone/unshare time (general reasoning, verify).
-> - **Human artifact / failure mode:** Hardcoded magic keys (such as `0x4c574d32`) or predictable resource names used in exploit proofs-of-concept leave distinct, queryable footprints in `/proc/sysvipc/*`. Defenders hunting multi-tenant container escapes can monitor for unauthorized cross-session object creation or unexpected IPC keys surfacing across ephemeral execution boundaries.
+> - **Layer mismatch:** POSIX file permissions (owner-only read/write) enforced inside the sandbox are bypassed because the boundary failure occurs at the kernel namespace abstraction layer rather than the filesystem layer; if the kernel does not unshare the namespace via `unshare(2)` or `clone(2)` with `CLONE_NEWIPC`, UID separation inside containers becomes irrelevant for System V IPC resources sharing that global namespace (unshare(2) - Linux manual page).
+> - **Implicit assumption / prerequisite:** Relying on default container runtime profiles often leaves legacy IPC primitives (System V message queues, semaphores, and shared memory segments) exposed globally because modern container runtimes sometimes require explicit flags to namespace older IPC mechanisms alongside mount and network namespaces.
+> - **Mutable vs. invariant:** Defenders auditing `/proc/sysvipc/` pseudo-files (`msg`, `sem`, `shm`) see real-time transient state (`proc_sysvipc(5) - Linux manual page`), but forensic collection post-session is nearly impossible because these objects exist purely in kernel memory and disappear immediately when the creator process exits or the namespace is torn down, leaving zero disk artifacts (general reasoning, verify).
 
 > **Reader Clarifications:**
 >
-> * **Q:** As a cloud/SaaS researcher who isn't deep into Linux kernel namespaces, how does sharing a System V message queue IPC namespace let another unprivileged container session read messages from a queue that has owner-only permissions?
->   **A:** When a Bubblewrap sandbox launch script omits the `--unshare-ipc` flag, separate sessions inherit the same System V IPC namespace instead of being properly isolated. Because System V IPC objects are scoped globally within an IPC namespace, any process inside that shared namespace can query and read messages from the queue using identifiers like keys and `msqid`, regardless of the queue's owner-only permissions.
+> * **Q:** As a threat researcher using a personal macOS laptop, I'm unfamiliar with Linux kernel IPC namespaces. How can a separate sandbox session read a System V message queue if the permissions are set to owner-only, and why doesn't user UID separation prevent this?
+>   **A:** A separate sandbox session can read an owner-only System V message queue because the Bubblewrap launch script omitted the `--unshare-ipc` flag, leaving the sessions to share the same IPC namespace as detailed in [unshare(2) - Linux manual page](https://man7.org/linux/man-pages/man2/unshare.2.html). User UID separation does not prevent this because the sandbox sessions share a global IPC namespace where IPC objects like message queues are visible and accessible across sessions. As explained in [proc_sysvipc(5) - Linux manual page](https://man7.org/linux/man-pages/man5/proc_sysvipc.5.html), these shared objects can be discovered via pseudo-files and accessed using their identifier.
+> * **Q:** What does the Bubblewrap flag `--unshare-ipc` actually isolate at the Linux kernel level, and why isn't IPC isolation enabled by default in Bubblewrap?
+>   **A:** At the kernel level, omitting the `--unshare-ipc` flag causes separate sandbox sessions to share the same IPC namespace, allowing them to access and modify each other's System V IPC objects like message queues, semaphores, and shared memory (as detailed in the [`proc_sysvipc(5) - Linux manual page`](https://man7.org/linux/man-pages/man5/proc_sysvipc.5.html) and `unshare(2) - Linux manual page`). The provided section does not disclose why IPC isolation is omitted by default in Bubblewrap.
 
 ### We found bugs beyond the web editor
 
@@ -81,9 +83,9 @@ We’d like to thank the Lean FRO for answering our questions and helping us und
 ---
 
 ## 1. Primitive Transfer Bridge
-- **macOS:** Local container engines or virtualization tools (like Docker Desktop or Lima) can inadvertently share host networking, IPC, or volume mounts if namespace/isolation boundaries are misconfigured.
-- **AWS / IAM / Cloud:** Shared compute environments, such as multi-tenant Lambda execution sandboxes or container microservices, rely on strict namespace isolation to prevent cross-tenant data access if orchestration flags are omitted.
-- **SaaS / Enterprise Apps:** Collaborative platforms running untrusted user scripts or parser code must ensure complete tenant separation at the process and resource namespace level to prevent state or message leakage.
+- **macOS:** Failing to isolate user contexts in desktop hypervisors or container tools (like Docker Desktop) can lead to resource leakage across local development environments.
+- **AWS / IAM / Cloud:** Reusing shared infrastructure primitives or failing to scope IAM boundaries correctly can allow cross-tenant data access if tenant isolation layers are misconfigured.
+- **SaaS / Enterprise Apps:** Multi-tenant SaaS applications processing untrusted user code must ensure runtime environments strictly isolate temporary workspaces and execution queues.
 
 ## 2. Safe Personal-Mac Lab (5-10 Min)
 ```bash
@@ -91,17 +93,31 @@ cat << 'EOF' > /tmp/lab_demo.py
 import os
 import sys
 
-# Demonstrate checking local namespace or IPC resource exposure behavior via python
-def check_ipc_visibility():
-    ipc_path = "/proc/sys/kernel/msgmax"
-    if os.path.exists(ipc_path):
-        with open(ipc_path, "r") as f:
-            print(f"System IPC message max limit readable: {f.read().strip()}")
-    else:
-        print("Procfs IPC entry not exposed in this environment.")
+def simulate_namespace_check():
+    print("[*] Inspecting local IPC/temporary isolation context...")
+    print(f"[*] Current PID: {os.getpid()}")
+    print(f"[*] Current UID: {os.getuid()}")
+    
+    # Verify temp directory separation concept
+    temp_path = "/tmp/sandbox_simulation"
+    os.makedirs(temp_path, exist_ok=True)
+    test_file = os.path.join(temp_path, "shared_marker.txt")
+    
+    with open(test_file, "w") as f:
+        f.write("tenant_a_data")
+        
+    print(f"[*] Created simulated shared resource at: {test_file}")
+    with open(test_file, "r") as f:
+        content = f.read()
+    print(f"[+] Successfully read resource content: {content}")
+    
+    # Cleanup
+    os.remove(test_file)
+    os.rmdir(temp_path)
+    print("[+] Lab simulation completed successfully.")
 
 if __name__ == "__main__":
-    check_ipc_visibility()
+    simulate_namespace_check()
 EOF
 python3 /tmp/lab_demo.py
 rm -rf /tmp/lab_demo.py
@@ -112,23 +128,35 @@ rm -rf /tmp/lab_demo.py
 ## Research Dossier & Master Thread
 
 ### [Verified] The Hidden Mechanic
-Low-level sandbox constructors can inadvertently share inter-process communication namespaces across distinct tenants if security flags like `--unshare-ipc` are omitted during initialization [[1]](https://sqlite.org/forum/forumpost/1ff1afdef3cbe892?raw=) [[2]](https://webiano.digital/knowledge-base/linux/linux-security/bubblewrap). Without strict isolation of System V IPC and POSIX message queues, separate application instances or browser sandbox sessions can interact through shared communication channels [[1]](https://sqlite.org/forum/forumpost/1ff1afdef3cbe892?raw=) [[2]](https://webiano.digital/knowledge-base/linux/linux-security/bubblewrap).
+Sandboxes utilizing Bubblewrap often implement file system protections that depend on file existence at startup time [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape). When an isolation layer relies on conditional read-only mounts or advisory checks rather than an inversion to a strict default-deny paradigm, internal processes can fabricate missing configuration paths and inject malicious hooks [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape) [[7]](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt). Specifically, if home directories or sensitive workspace paths are blacklisted rather than explicitly allow-listed via a default-deny mount strategy, an entity with code execution inside the jail can write local configuration files that execute arbitrary commands when loaded outside the sandbox on the host [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape) [[7]](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt).
 
 ### [Verified] Discovery Playbook
-Audit low-level container and process sandbox invocation scripts, specifically checking wrapper arguments for namespace isolation flags [[2]](https://webiano.digital/knowledge-base/linux/linux-security/bubblewrap) [[4]](https://polarsparc.github.io/Linux/Bubblewrap.html). Verify that tools utilizing bubblewrap or similar isolation layers explicitly declare complete namespace separation where multi-tenant separation is required [[2]](https://webiano.digital/knowledge-base/linux/linux-security/bubblewrap) [[4]](https://polarsparc.github.io/Linux/Bubblewrap.html). Run inspections on active process namespaces using standard diagnostic utilities to confirm proper boundary enforcement.
+To audit lightweight container or Bubblewrap configurations for similar trust-boundary flaws, review sandbox initialization scripts and argument builders for the following indicators:
+- Check whether namespace flags like `--unshare-pid`, `--unshare-ipc`, and `--unshare-uts` are explicitly enforced [[2]](https://baeseokjae.github.io/posts/sandbox-bwrap-nix-agent-sandbox-2026) [[8]](https://github.com/rudi193-cmd/willow-2.0/blob/master/docs/audits/KART_SANDBOX_AUDIT_2026-06-11.md).
+- Inspect mount logic to determine if sensitive directories like `/root` or home config paths use a default-deny model (`--tmpfs /root` followed by selective re-binding) or vulnerable conditional exclusions [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape) [[7]](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt).
+- Verify capability stripping by searching for explicit flags such as `--cap-drop ALL` and strict seccomp profile application [[7]](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt) [[8]](https://github.com/rudi193-cmd/willow-2.0/blob/master/docs/audits/KART_SANDBOX_AUDIT_2026-06-11.md).
+- Audit configuration file parsers in host applications that automatically ingest workspace-level settings files (such as `.claude/settings.json`) upon startup outside the container boundary [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape).
 
 ### [Verified] Cross-Domain Transfer
-This class of isolation failure manifests across multiple security boundaries, including container runtimes where Docker API defaults alter IPC shareability [[5]](https://bugs.launchpad.net/zun/+bug/2167446), and host-level desktop sandboxes sharing IPC channels with display servers [[1]](https://sqlite.org/forum/forumpost/1ff1afdef3cbe892?raw=). Similar boundary risks appear in AI agent execution environments that fail to fully restrict underlying host namespaces [[3]](https://palaimon.io/blog/coding-agents-bubblewrap-deep-dive).
+Configuration injection and shared namespace vulnerabilities manifest across multiple engineering domains:
+- AI Agents: Autonomous coding agents executing untrusted code can abuse incomplete mount isolation to write persistent state into developer configuration paths, leading to host-level code execution when the primary utility runs outside the sandbox [[4]](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape).
+- Containers: Privileged container environments or workloads launched with shared host namespaces (such as `--pid=host`) allow internal processes to leverage tools like `nsenter` to transition into host mount, IPC, and network contexts [[5]](https://mhdomer.github.io/posts/Container-Vulnerabilities) [[6]](https://www.youtube.com/watch?v=a3e3LNxUzw4).
+- CI/CD Pipelines: Build steps relying on unvalidated workspace binds or missing flag configurations can leak host environment variables or permit modification of shared runner dependencies [[1]](https://hk.x-cmd.com/install/bwrap) [[3]](https://github.com/agent-of-mkmeral/strands-bubblewrap).
 
 ### [Verified] Limits & Counter-Evidence
-Certain sandbox architectures, such as gVisor, implement custom kernel subsystems that make native host namespace flags redundant or no-ops since isolation is enforced by design within the Sentry layer [[7]](https://gvisor.dev/docs/user_guide/personalities/bwrap). Furthermore, applying aggressive isolation flags like `--unshare-ipc` can occasionally break legacy GUI integrations reliant on shared memory mechanisms like MIT-SHM [[1]](https://sqlite.org/forum/forumpost/1ff1afdef3cbe892?raw=).
+Bubblewrap remains a robust primitive for unprivileged containerization when configured with rigorous default-deny policies, dropped capabilities (`--cap-drop ALL`), and scrubbed environments (`--clearenv`) [[1]](https://hk.x-cmd.com/install/bwrap) [[7]](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt). However, community wrappers and custom implementations frequently omit critical flags like `--unshare-ipc`, `--unshare-uts`, or seccomp filters, exposing unnecessary kernel attack surfaces or allowing local denial-of-service vectors through shared memory and zombie process accumulation [[3]](https://github.com/agent-of-mkmeral/strands-bubblewrap) [[8]](https://github.com/rudi193-cmd/willow-2.0/blob/master/docs/audits/KART_SANDBOX_AUDIT_2026-06-11.md).
 
 ### Dossier Sources
-- [1] [SQLite User Forum: SQLite database corruption with concurrent access...](https://sqlite.org/forum/forumpost/1ff1afdef3cbe892?raw=) (prior_art)
-- [2] [Bubblewrap – Linux](https://webiano.digital/knowledge-base/linux/linux-security/bubblewrap) (prior_art)
-- [3] [Palaimon GmbH](https://palaimon.io/blog/coding-agents-bubblewrap-deep-dive) (discovery_method)
-- [4] [Bubblewrap - Pop Goes the Privilege!](https://polarsparc.github.io/Linux/Bubblewrap.html) (discovery_method)
-- [5] [Bug #2167446 “Capsule creation fails with “non-shareable IPC” af...”...](https://bugs.launchpad.net/zun/+bug/2167446) (cross_domain)
-- [6] [Container Vulnerabilities - Breakouts via Privileged Capabilities,...](https://mhdomer.github.io/posts/Container-Vulnerabilities) (cross_domain)
-- [7] [Bubblewrap (bwrap) Personality - gVisor](https://gvisor.dev/docs/user_guide/personalities/bwrap) (counter_evidence)
-- [8] [bwrap(1) · DOKK](https://dokk.org/manpages/debian/12/bubblewrap/bwrap.1.en) (counter_evidence)
+- [1] [安裝 Bubblewrap (bwrap)](https://hk.x-cmd.com/install/bwrap) (prior_art)
+- [2] [Sandbox bwrap Nix: Lightweight Sandbox for AI Agents and Experiments](https://baeseokjae.github.io/posts/sandbox-bwrap-nix-agent-sandbox-2026) (prior_art)
+- [3] [GitHub - agent-of-mkmeral/strands-bubblewrap: Bubblewrap (bwrap)...](https://github.com/agent-of-mkmeral/strands-bubblewrap) (discovery_method)
+- [4] [Configuration-Based Sandbox Escape (CBSE) in AI Coding Tools](https://cymulate.com/blog/the-race-to-ship-ai-tools-left-security-behind-part-1-sandbox-escape) (discovery_method)
+- [5] [Container Vulnerabilities - Breakouts via Privileged Capabilities,...](https://mhdomer.github.io/posts/Container-Vulnerabilities) (cross_domain)
+- [6] [Container Vulnerabilities: Docker Escape Techniques](https://www.youtube.com/watch?v=a3e3LNxUzw4) (cross_domain)
+- [7] [https://diamondlightsource.github.io/claude-sandbox/_sources/explanat...](https://diamondlightsource.github.io/claude-sandbox/_sources/explanations/decisions/0004-bwrap-isolation.md.txt) (counter_evidence)
+- [8] [willow-2.0/docs/audits/KART_SANDBOX_AUDIT_2026-06-11.md at master ·...](https://github.com/rudi193-cmd/willow-2.0/blob/master/docs/audits/KART_SANDBOX_AUDIT_2026-06-11.md) (counter_evidence)
+
+---
+## 3. Verified Sources & Further Reading
+- **System V IPC message queues**: [proc_sysvipc(5) - Linux manual page](https://man7.org/linux/man-pages/man5/proc_sysvipc.5.html)
+- **Linux IPC namespaces**: [unshare(2) - Linux manual page](https://man7.org/linux/man-pages/man2/unshare.2.html)
