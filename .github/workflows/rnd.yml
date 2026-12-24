@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install google-genai requests beautifulsoup4 tavily-python
+          pip install google-genai requests beautifulsoup4 tavily-python readability-lxml lxml_html_clean
 
       - name: Run teardown pipeline
         env:

@@ -116,6 +116,10 @@ IGNORED_HEADINGS = {
     "references",
     "further reading",
     "related posts",
+    "recent articles",
+    "related articles",
+    "book a demo",
+    "get the latest insights",
     "related research",
     "comments",
     "support us",
@@ -985,6 +989,21 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
             break
 
     container = _find_main_container(soup)
+    try:
+        from readability import Document as _ReadabilityDoc
+        rd_html = _ReadabilityDoc(html).summary(html_partial=True)
+        rd_soup = BeautifulSoup(rd_html, "html.parser")
+        rd_words = len(rd_soup.get_text(" ", strip=True).split())
+        raw_words = len(container.get_text(" ", strip=True).split())
+        if rd_words >= 150 and (raw_words == 0 or rd_words >= raw_words * 0.35):
+            container = rd_soup
+            print(f"[Stage 0] Readability extracted clean container ({rd_words} words vs raw {raw_words}).")
+        else:
+            print(f"[Stage 0] Readability output too small ({rd_words} vs {raw_words}); keeping BS4 container.")
+    except ImportError:
+        pass
+    except Exception as _exc:
+        print(f"[Stage 0] Readability skipped ({_exc}); keeping BS4 container.")
 
     # Strip non-article chrome only
     for bad in container.select("script, style, nav, footer, header, form, noscript, .sidebar, .comments"):
@@ -1560,7 +1579,7 @@ def stage_1_5_build_research_dossier(
     prompt = f"""You are a senior security researcher writing the Valence Research Dossier note.
 CRITICAL SCIENTIFIC RULES:
 1. Null-hypothesis first: EVERY block is OPTIONAL. If evidence is weak or forced (especially for cloud_roundup or brand-new incidents), OMIT that subsection completely instead of inventing filler.
-2. Never blend facts with guesses. Tag observed facts/retrieved claims as `[Verified]` and untested hunches as `[Hypothesis]`.
+2. Never blend facts with guesses. Put `[Verified]` or `[Hypothesis]` ONLY on `###` subsection headers, NEVER repeated inside prose sentences.
 3. Only report a `[Collision]` with `primitives_log.json` if there is a genuinely non-obvious structural match. Otherwise omit it completely.
 4. Zero em dashes anywhere (use commas, colons, or parentheses).
 5. Only link URLs from the verified sources list below. Never invent URLs.
