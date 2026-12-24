@@ -179,13 +179,17 @@ def call_gemini(
     temperature: float = 0.2,
     retries: int = 4,
     base_delay: int = 10,
+    json_mode: bool = False,
 ) -> str:
+    cfg_kwargs: Dict[str, Any] = {"temperature": temperature}
+    if json_mode:
+        cfg_kwargs["response_mime_type"] = "application/json"
     for attempt in range(1, retries + 1):
         try:
             resp = client.models.generate_content(
                 model=MODEL_NAME,
                 contents=prompt,
-                config=types.GenerateContentConfig(temperature=temperature),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             return (resp.text or "").strip()
         except Exception as exc:

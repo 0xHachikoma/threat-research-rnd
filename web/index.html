@@ -855,7 +855,19 @@
       body.view-article .brand span:last-child { display: none; }
       body.view-article .brand::after { content: "←"; font-size: 14px; color: var(--muted); margin-left: -2px; }
       .hud-inner { padding: 9px 12px; gap: 6px; }
-      .hud-btn { font-size: 10.5px; padding: 5px 8px; }
+      .hud-left { flex-shrink: 0; }
+      .hud-right {
+        gap: 5px;
+        flex: 1;
+        justify-content: safe flex-end;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-right: 2px;
+      }
+      .hud-right::-webkit-scrollbar { display: none; }
+      .hud-btn { font-size: 10px; padding: 4px 7px; flex-shrink: 0; }
+      .hud-btn.icon-only { padding: 4px 7px; flex-shrink: 0; }
     }
   </style>
 </head>
