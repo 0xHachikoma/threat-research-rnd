@@ -63,7 +63,28 @@ FREE_MODEL_FALLBACKS = [
 ]
 FREE_MODEL_FALLBACKS = list(dict.fromkeys(FREE_MODEL_FALLBACKS))
 _LAST_ACTIVE_MODEL = ""
-_DEAD_MODELS: Set[str] = set()
+_DEAD_MODELS_FILE = Path(os.environ.get("VALENCE_DEAD_MODELS_FILE", "/tmp/valence_dead_models.json"))
+
+
+def _load_dead_models() -> Set[str]:
+    try:
+        if _DEAD_MODELS_FILE.exists():
+            data = json.loads(_DEAD_MODELS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return {str(m) for m in data if m}
+    except Exception:
+        pass
+    return set()
+
+
+def _save_dead_models(dead: Set[str]) -> None:
+    try:
+        _DEAD_MODELS_FILE.write_text(json.dumps(sorted(dead)), encoding="utf-8")
+    except Exception:
+        pass
+
+
+_DEAD_MODELS: Set[str] = _load_dead_models()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
 DATA_DIR = REPO_ROOT / "data"
@@ -222,6 +243,7 @@ def call_gemini(
                 )
                 if not_found:
                     _DEAD_MODELS.add(model_id)
+                    _save_dead_models(_DEAD_MODELS)
                     print(f"[WARN] Model {model_id} unavailable on this key; skipping for rest of run.", flush=True)
                     break
                 if transient:
@@ -231,6 +253,7 @@ def call_gemini(
                         time.sleep(wait)
                     else:
                         _DEAD_MODELS.add(model_id)
+                        _save_dead_models(_DEAD_MODELS)
                         print(f"[WARN] {model_id} hit repeated rate/capacity limits; skipping for rest of run.", flush=True)
                         break
                 else:
@@ -271,13 +294,31 @@ def _clean_doc_title(title: str) -> str:
     return t
 
 
+_TRACKING_PARAM_KEYS = {
+    "source", "ref", "ref_src", "fbclid", "gclid", "mc_cid", "mc_eid",
+    "wt.mc_id", "mkt_tok", "spm", "yclid", "igshid",
+}
+
+
 def _clean_doc_url(url: str) -> str:
-    """Strips truncated Apple doc fragments and raw .md suffixes."""
+    """Strips truncated Apple doc fragments, raw .md suffixes, and tracking query params."""
+    from urllib.parse import parse_qsl, urlencode, urlunparse
     u = (url or "").strip()
     if "developer.apple.com/documentation/" in u and u.endswith(".md"):
         u = u[:-3]
     if "#//apple" in u and not re.search(r"#//apple_ref/doc/uid/\S+", u):
         u = u.split("#", 1)[0]
+    u = u.rstrip(".,;:")
+    try:
+        parsed = urlparse(u)
+        if parsed.query:
+            kept_q = [
+                (k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+                if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_PARAM_KEYS
+            ]
+            u = urlunparse(parsed._replace(query=urlencode(kept_q)))
+    except Exception:
+        pass
     return u.rstrip(".,;:")
 
 
@@ -1509,10 +1550,31 @@ def _is_recap_of_article(article_title: str, cand_title: str, cand_url: str) -> 
         return False
     cand_toks = _toks(cand_title)
     slug_toks = _toks(urlparse(cand_url).path.replace("-", " ").replace("_", " "))
-    if cand_toks and (len(art_toks & cand_toks) / len(art_toks)) >= 0.60:
+    if cand_toks and (len(art_toks & cand_toks) / len(art_toks)) >= 0.50:
         return True
-    if slug_toks and (len(art_toks & slug_toks) / len(art_toks)) >= 0.60:
+    if slug_toks and (len(art_toks & slug_toks) / len(art_toks)) >= 0.50:
         return True
+    return False
+
+
+def _links_back_to_article(cand_url: str, article_url: str) -> bool:
+    """Quick GET check: drops recap/briefing pages that directly link back to the original article."""
+    art_clean = article_url.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
+    if len(art_clean) < 16:
+        return False
+    art_path = urlparse(art_clean).path.rstrip("/")
+    try:
+        resp = requests.get(cand_url, headers=HTTP_HEADERS, timeout=8, allow_redirects=True)
+        if resp.status_code >= 400 or "html" not in resp.headers.get("Content-Type", "").lower():
+            return False
+        body = resp.text[:150000].lower()
+        if art_clean in body:
+            return True
+        art_host = urlparse(art_clean).netloc.replace("www.", "")
+        if art_host and len(art_path) >= 18 and art_host in body and art_path in body:
+            return True
+    except requests.RequestException:
+        return False
     return False
 
 
@@ -1544,8 +1606,9 @@ def _search_research_links(
         netloc = urlparse(raw_url).netloc.lower()
         if any(bad in netloc for bad in _DOSSIER_SKIP_DOMAINS):
             continue
-        title = _clean_doc_title(str(item.get("title") or raw_url))
-        if article_title and _is_recap_of_article(article_title, title, raw_url):
+        raw_title = str(item.get("title") or raw_url).strip()
+        title = _clean_doc_title(raw_title)
+        if article_title and _is_recap_of_article(article_title, raw_title, raw_url):
             print(f"[Stage 1.5] Dropped recap/mirror link ({angle}): {raw_url}")
             continue
         snippet = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()[:1500]
@@ -1569,6 +1632,9 @@ def _search_research_links(
         if not _check_url_live(c["url"]):
             print(f"[Stage 1.5] Dropped dead/404 link ({angle}): {c['url']}")
             continue
+        if _links_back_to_article(c["url"], article_url):
+            print(f"[Stage 1.5] Dropped backlink recap ({angle}): {c['url']}")
+            continue
         seen_urls.add(c["url_norm"])
         kept.append({
             "angle": c["angle"],
@@ -1586,11 +1652,20 @@ def agent_1_5_classify_and_plan(
     article: Dict[str, Any],
 ) -> Tuple[str, List[Dict[str, str]]]:
     """Classify article shape and emit up to 4 targeted search queries (including counter-evidence)."""
-    outline_lines = []
-    for s in article["sections"][:10]:
-        snippet = re.sub(r"\s+", " ", s.get("prose_md", ""))[:160]
-        outline_lines.append(f"- {s['heading']}: {snippet}")
-    outline = "\n".join(outline_lines)
+    body_parts = []
+    total_chars = 0
+    for s in article["sections"][:20]:
+        txt = re.sub(r"\s+", " ", s.get("prose_md", "")).strip()
+        code = " ".join(cb.get("code", "")[:300] for cb in s.get("code_blocks", [])[:2])
+        chunk = f"## {s['heading']}\n{txt}" + (f"\n[Code]: {code}" if code else "")
+        if total_chars + len(chunk) > 6500:
+            chunk = chunk[: max(0, 6500 - total_chars)]
+        if chunk:
+            body_parts.append(chunk)
+            total_chars += len(chunk)
+        if total_chars >= 6500:
+            break
+    outline = "\n\n".join(body_parts)
 
     prompt = f"""You are a senior threat research mentor running Valence.
 First classify this article into ONE shape:
@@ -1611,7 +1686,7 @@ Return JSON ONLY:
 {{"shape": "novel_primitive", "queries": [{{"angle": "prior_art", "query": "..."}}, ...]}}
 
 Title: {article['title']}
-Outline:
+Article Body Excerpt:
 {outline}
 """
     try:
@@ -1665,7 +1740,11 @@ def stage_1_5_build_research_dossier(
     for src in sources:
         local_allowed.add(src["url"].rstrip("/.,;"))
 
-    prior_log = load_primitives_log()[-25:]
+    cur_title_norm = _clean_article_title(article["title"]).strip().lower()
+    prior_log = [
+        x for x in load_primitives_log()
+        if str(x.get("title") or "").strip().lower() != cur_title_norm
+    ][-25:]
     log_block = "\n".join(
         f"- [{x.get('date','')}] {x.get('title','')} ({x.get('shape','')}): {x.get('primitive','')}"
         for x in prior_log
@@ -1676,7 +1755,19 @@ def stage_1_5_build_research_dossier(
         for i, s in enumerate(sources, 1)
     ) or "(no live external sources returned)"
 
-    outline = "\n".join(f"- {s['heading']}" for s in article["sections"][:12])
+    body_parts = []
+    total_chars = 0
+    for s in article["sections"][:20]:
+        txt = re.sub(r"\s+", " ", s.get("prose_md", "")).strip()
+        chunk = f"## {s['heading']}\n{txt}"
+        if total_chars + len(chunk) > 8000:
+            chunk = chunk[: max(0, 8000 - total_chars)]
+        if chunk:
+            body_parts.append(chunk)
+            total_chars += len(chunk)
+        if total_chars >= 8000:
+            break
+    outline = "\n\n".join(body_parts)
     prompt = f"""You are a senior security researcher writing the Valence Research Dossier note.
 CRITICAL SCIENTIFIC RULES:
 1. Null-hypothesis first: EVERY block is OPTIONAL. If evidence is weak or forced (especially for cloud_roundup or brand-new incidents), OMIT that subsection completely instead of inventing filler.
@@ -1687,7 +1778,7 @@ CRITICAL SCIENTIFIC RULES:
 
 Article: {article['title']}
 Shape: {shape}
-Sections:
+Article Body Excerpt:
 {outline}
 
 Previous Valence primitives log:
@@ -1731,6 +1822,12 @@ Output JSON ONLY with this exact schema:
         dossier_md = _de_em_dash(strip_unverified_links(dossier_md, local_allowed))
         if not dossier_md.startswith("## Research Dossier"):
             dossier_md = "## Research Dossier & Master Thread\n\n" + dossier_md
+        # Strip any LLM-generated sources heading BEFORE counting citations so phantom list numbers never pollute refs_to_show
+        dossier_md = re.sub(
+            r"(?ims)^###\s*\[?(?:Dossier Sources|Connected Prior Art)\]?\s*$.*?(?=^###?\s|\Z)",
+            "",
+            dossier_md,
+        ).rstrip()
         # Deterministically turn bare [N] citations into clickable verified links and attach cited sources
         cited_nums: List[int] = []
         if sources:
@@ -1753,12 +1850,6 @@ Output JSON ONLY with this exact schema:
                 old_n = int(m.group(1))
                 return f"[[{remap.get(old_n, old_n)}]]({m.group(2)})"
             dossier_md = re.sub(r"\[\[(\d+)\]\]\((https?://[^\s)]+)\)", _remap_pill, dossier_md)
-            # Strip any LLM-generated sources heading (e.g. ### [Dossier Sources]) to avoid duplicates
-            dossier_md = re.sub(
-                r"(?ims)^###\s*\[?(?:Dossier Sources|Connected Prior Art)\]?\s*$.*?(?=^###?\s|\Z)",
-                "",
-                dossier_md,
-            ).rstrip()
             src_lines = [
                 f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
                 for n in refs_to_show

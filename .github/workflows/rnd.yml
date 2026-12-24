@@ -38,21 +38,39 @@ jobs:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
           PYTHONUNBUFFERED: "1"
+          VALENCE_DEAD_MODELS_FILE: /tmp/valence_dead_models.json
           MANUAL_URLS: ${{ inputs.manual_url }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f /tmp/valence_dead_models.json
           if [[ -n "${MANUAL_URLS:-}" ]]; then
-            python - << 'EOF'
-          import os, re, subprocess, sys
+            python -u - << 'EOF'
+          import os, re, subprocess, sys, time
           raw = os.environ.get("MANUAL_URLS", "")
           urls = [u.strip() for u in re.split(r"[\s,]+", raw) if u.strip()]
           failed = 0
+          def commit_progress(label):
+              st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+              if not st.stdout.strip():
+                  return
+              subprocess.run(["git", "add", "-A", "teardowns/", "data/", "README.md"], check=False)
+              subprocess.run(["git", "commit", "-m", f"chore(rnd): add vetted threat research teardown ({label})"], check=False)
+              for attempt in (1, 2, 3):
+                  r1 = subprocess.run(["git", "pull", "--rebase", "origin", "main"])
+                  r2 = subprocess.run(["git", "push"])
+                  if r1.returncode == 0 and r2.returncode == 0:
+                      return
+                  time.sleep(attempt * 3)
           for i, url in enumerate(urls, 1):
-              print(f"\n=== [{i}/{len(urls)}] {url} ===")
+              print(f"\n=== [{i}/{len(urls)}] {url} ===", flush=True)
               env = os.environ.copy()
               env["MANUAL_URL"] = url
               rc = subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], env=env).returncode
-              if rc != 0:
-                  print(f"[WARN] Non-zero exit ({rc}) for {url}")
+              if rc == 0:
+                  commit_progress(f"{i}/{len(urls)}")
+              else:
+                  print(f"[WARN] Non-zero exit ({rc}) for {url}", flush=True)
                   failed += 1
           if failed and failed == len(urls):
               sys.exit(1)
