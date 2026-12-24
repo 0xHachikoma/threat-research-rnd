@@ -68,3 +68,5 @@ To change the active model later, edit (or remove) the `GEMINI_MODEL` line insid
 
 - [ ] **2026-12-24** · [Escaping the Lean web editor's sandbox](https://www.google.com/search?q=teardowns%2F2026-12-24-escaping-the-lean-web-editor-s-sandbox.md) · Trail of Bits
 - [ ] **2026-12-24** · [Iranian Espionage Campaign Uses Fake Atlantic Council and CBS News Sites](https://www.google.com/search?q=teardowns%2F2026-12-24-iranian-espionage-campaign-uses-fake-atlantic-co.md) · Iru
+- [ ] **2026-12-24** · [Escaping the Lean web editor's sandbox](teardowns/2026-12-24-escaping-the-lean-web-editor-s-sandbox.md) · ~4 min · 0 docs · 1 Q&As
+- [ ] **2026-12-24** · [Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors](teardowns/2026-12-24-iranian-espionage-campaign-uses-fake-atlantic-co.md) · ~23 min · 2 docs · 0 Q&As

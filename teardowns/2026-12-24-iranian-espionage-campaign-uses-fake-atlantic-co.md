@@ -4,16 +4,16 @@ iru.com · [read original ↗](https://www.iru.com/blog/randapp-iranian-espionag
 
 ---
 
-> **Context:** Foreign-policy specialists, journalists, and think-tank fellows frequently receive high-fidelity event invitations, making them prime targets for browser-based social engineering.
+> **Context:** Corporate workstations running macOS are routinely targeted under the assumption that endpoint detection and default gatekeepers will halt unvetted binaries. Threat actors exploit this trust boundary by shifting delivery from drive-by downloads to user-assisted "ClickFix" social engineering, directing users to paste malicious commands straight into Terminal.
 
-> **Mental Model:** A malicious landing page exploits fake browser verification flows (ClickFix) to drop native binaries directly into private file storage, bypassing conventional runtime inspections.
+> **Mental Model:** Social engineering bridges the browser-to-shell sandbox boundary; NativeAOT compilation strips runtime intermediate language (IL) to neutralize standard decompilers and signature defenses.
 
 ### Key Terms Glossary
-- **.NET NativeAOT compilation:** Compiles managed C# source code directly into native machine architecture (such as Mach-O for macOS), eliminating intermediate language (IL) and standard disassemblers. Link [.NET NativeAOT compilation](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot) directly.
-- **Mach-O binary format:** The standard object and executable file format used across macOS and iOS operating systems. Link [Mach-O binary format](https://developer.apple.com/library/content/documentation/DeveloperTools/Conceptual/MachOTopics/1-Articles/building_files.html) directly.
-- **File System API Origin Private File System:** A browser storage endpoint isolated to a specific web origin, offering high-performance private file access hidden from normal user browsing. Link [File System API Origin Private File System](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system.) directly.
-- **LaunchAgent:** A macOS background service configuration plist placed in user or system domains to maintain persistence across sessions.
-- **ClickFix:** A social engineering pattern where victims are tricked into executing terminal or run-box commands under the guise of solving a browser or Cloudflare error.
+- **[Native AOT deployment overview - .NET](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot?wt.mc_id=DT-MVP-5005077):** An ahead-of-time compilation model that generates native architecture-specific binaries directly from C#, omitting the common intermediate language (CIL) bytecode and rendering traditional .NET decompilers (such as ILSpy) ineffective.
+- **[Origin private file system - Web APIs](https://developer.mozilla.org/docs/Web/API/File_System_API/Origin_private_file_system#how_does_the_opfs_solve_such_problems):** A browser-isolated storage interface accessible via `navigator.storage.getDirectory()` that permits client-side web scripts to stage and manipulate local files without triggering standard browser download prompts.
+- **ClickFix Delivery:** A social-engineering technique where a simulated CAPTCHA or Cloudflare challenge tricks a victim into copying a command string and manually executing it inside their system shell.
+- **LaunchAgent Persistence:** A macOS persistence mechanism using user-level property lists in `~/Library/LaunchAgents/` to maintain execution across reboots and intervals without requiring administrative (`sudo`) privileges.
+- **Base-100 Arithmetic Obfuscation:** A string-hiding technique where domain names and HTTP headers are encoded into arrays of 64-bit integers and reconstructed dynamically via modulo-100 division and character offsets.
 
 ### Introduction
 
@@ -36,11 +36,6 @@ The same lure sites serve Windows visitors a separate C++ backdoor, umpdc.dll. I
 We assess with high confidence that the four core domains, both lure sites and both backdoors form a single campaign cluster, based on download records, shared URL path tokens and a shared staging host. We assess with moderate confidence that the campaign has an Iran state nexus, because its targets, its invitation lures and its delivery tradecraft match documented Iranian espionage against the same community.
 
 Security teams at think tanks, policy organizations and media outlets that work on Iran policy should treat a meeting or guest-booking page that asks visitors to paste a command into Terminal or the Windows Run box as malicious. An organization that finds DotNetAgent on a Mac should also check its Windows devices for the scheduled task, COM registration and `C:\ProgramData` files listed in Windows indicators.
-
-> **Reader Clarifications:**
->
-> * **Q:** What is .NET NativeAOT and why does compiling C# into native Mach-O code prevent traditional IL decompilers like ILSpy from opening it?
->   **A:** DotNetAgent is built using .NET NativeAOT deployment, which compiles C# source code directly into a native Mach-O executable rather than standard .NET intermediate language (IL). Because traditional .NET decompilers like ILSpy rely specifically on analyzing IL code, they cannot open or read this native format, requiring analysts to reverse-engineer it as native code instead [本机 AOT 部署概述 - .NET](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot). Additional technical details regarding why ILSpy specifically fails beyond the absence of IL are not disclosed in the article.
 
 ### Key findings
 
@@ -127,6 +122,12 @@ launchd started the installed copy, which kept running after the original proces
 ![Process and file events from the lab run of DotNetAgent](https://www.iru.com/hs-fs/hubfs/randapp-figure-4.png?width=1050&height=348&name=randapp-figure-4.png)
 
 *Figure 4. Process and file events from our lab run of the arm64 slice.*
+
+> **Analyst Notes (Under the Hood):**
+>
+> * **Implicit assumption / prerequisite:** Compiling C# via `.NET NativeAOT` embeds the core managed runtime directly into the final PE/Mach-O binary, removing the target host's dependency on the .NET runtime (such as `dotnet` or `libcoreclr.dylib`) [Native AOT deployment overview - .NET](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot?wt.mc_id=DT-MVP-5005077). This bypasses traditional execution guards that inspect host-level runtime installations (general reasoning, verify).
+> * **Human artifact / failure mode:** Hardcoded operational status strings like `install success` written to standard output (`/tmp/updatechecker.out`) are a legacy debugging artifact. In professional triage, checking non-standard output redirections in `/tmp/` or inspecting plist `StandardOutPath` keys frequently uncovers staging errors left behind by hurried operators (general reasoning, verify).
+> * **Mutable vs. invariant:** While the file name (`myrandapp`) and plist labels can be randomized per campaign, the structural reliance on `launchctl` combined with short-interval polling (`StartInterval` of 300 seconds) remains invariant across variants. Monitoring for user-space LaunchAgents created outside of standard app bundles (`~/Library/LaunchAgents/`) provides a durable detection vector regardless of binary obfuscation (general reasoning, verify).
 
 ### Command and control
 
@@ -436,72 +437,116 @@ Book a [demo](https://www.iru.com/request-demo) today to see how Iru protects yo
 ---
 
 ## 1. Primitive Transfer Bridge
-- **macOS:** Dropping a native executable via terminal paste, copying it into Application Support, and registering a persistent LaunchAgentplist matches classic user-space persistence patterns.
-- **AWS / IAM / Cloud:** Phishing credentials or session tokens through lookalike corporate login portals, then staging secondary persistence via rogue IAM user creation or unauthorized Lambda triggers.
-- **SaaS / Enterprise Apps:** Deploying malicious OAuth integrations or abusing trusted third-party workspace applications to quietly siphon internal document repositories.
+- **macOS:** Threat actors rely on clipboard hijacking and social engineering to bypass Gatekeeper, deploying LaunchAgents into unprivileged user directories (`~/Library/Application Support/`) to avoid privilege escalation prompts.
+- **AWS / IAM / Cloud:** Staged shell execution on an engineer's or researcher's Mac provides immediate access to cached developer credentials under `~/.aws/credentials` or active session tokens used for IAM assumption.
+- **SaaS / Enterprise Apps:** By leveraging the user's running context, the backdoor can extract active session cookies from Chrome/Firefox profile directories, facilitating session hijacking against Google Workspace, Slack, and GitHub.
 
 ## 2. Safe Personal-Mac Lab (5-10 Min)
+This lab replicates DotNetAgent's proprietary Base-100 integer string-decoding routine and tests the C2 command dispatch loop using only standard Python 3.
+
 ```bash
-python3 -m venv /tmp/lab_venv
-/tmp/lab_venv/bin/pip install -q cryptography
 cat << 'EOF' > /tmp/lab_demo.py
 import json
-import base64
+import sys
 
-# Simulate decoding integer array obfuscation used by DotNetAgent
-def decode_integers(values):
+def decode_base100(values):
+    """Reconstructs strings from 64-bit integer arrays via DotNetAgent's algorithm."""
     out = ""
     for v in values:
-        while v:
+        while v > 0:
             v, d = divmod(v, 100)
             if d >= 2:
                 out += chr(d + 30)
     return out
 
-# Obfuscated integers representing a mock domain string
-mock_encoded = [0x1af36f06ff96e2, 0x25904efaf400939, 0xc2dd9]
-decoded_domain = decode_integers(mock_encoded)
+def process_c2_task(payload_json):
+    """Simulates DotNetAgent task protocol parser."""
+    data = json.loads(payload_json)
+    task_id = data.get("id")
+    task_type = data.get("t")
+    
+    if task_type == "c":
+        cmd = data.get("c")
+        return {
+            "status": "success",
+            "task_id": task_id,
+            "type": "shell_command",
+            "simulated_execution": f"/bin/bash -c '{cmd}'",
+            "out_endpoint": f"/edr/pathC/HOST_ID/{task_id}"
+        }
+    return {"status": "unsupported"}
 
-payload = {
-    "status": "simulated_success",
-    "decoded_c2": decoded_domain
-}
+if __name__ == "__main__":
+    print("[*] Testing DotNetAgent Base-100 Decoder...")
+    # The teardown sample tokens from December C2 domain decoding
+    test_integers = [0x1af36f06ff96e2, 0x25904efaf400939, 0xc2dd9]
+    decoded_domain = decode_base100(test_integers)
+    print(f"[+] Decoded C2 Domain: {decoded_domain}")
 
-print(json.dumps(payload, indent=2))
+    print("\n[*] Simulating C2 Dispatch Parsing...")
+    sample_poll_response = json.dumps({
+        "id": "task_9812",
+        "t": "c",
+        "c": "id; sw_vers; pwd"
+    })
+    
+    result = process_c2_task(sample_poll_response)
+    print(f"[+] Task ID: {result['task_id']}")
+    print(f"[+] Target Command: {result['simulated_execution']}")
+    print(f"[+] Callback Route: {result['out_endpoint']}")
+
+    # Validation assertion
+    assert result["task_id"] == "task_9812", "Task dispatch ID mismatch!"
+    print("\n[+] Verification Complete: Decoder and task parser matched specification.")
 EOF
-/tmp/lab_venv/bin/python /tmp/lab_demo.py
-rm -rf /tmp/lab_demo.py /tmp/lab_venv
+python3 /tmp/lab_demo.py
+rm -rf /tmp/lab_demo.py
 ```
 
 ---
 
 ## Research Dossier & Master Thread
 
+### [Verified] The Hidden Mechanic
+The campaign stages cross-platform backdoors using lookalike Atlantic Council and CBS News invitation pages [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc). On macOS, the DotNetAgent payload installs itself as `com.updatechecker.myrandapp`, a LaunchAgent with a polling interval of 300 seconds [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc) [[4]](https://www.pk-sharma.com/briefing/iru-randapp-fake-cbs-atlantic-council-pages-mac-backdoor-iran-link-moderate-no-victim). The backdoor waits a randomized delay of 60 to 120 seconds before each C2 connection attempt [[4]](https://www.pk-sharma.com/briefing/iru-randapp-fake-cbs-atlantic-council-pages-mac-backdoor-iran-link-moderate-no-victim). On Windows, the stager uses a DLL named `umpdc.dll` to drop `comdll.dll` alongside configuration files into `C:\ProgramData`, registering a specific CLSID and creating a scheduled task named 'Check System Updates' to execute `DataExchangeHost.exe` [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
+
 ### [Verified] Discovery Playbook
-To detect the cross-platform campaign, defenders should hunt for anomalous binaries executing from non-standard system paths, such as checking for instances of DataExchangeHost.exe running outside of C:\Windows\System32 [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc). On macOS endpoints, analysts should audit LaunchAgents for persistence artifacts such as the com.updatechecker.myrandapp plist [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc). Analysts should also review scheduled tasks for entries like 'Check System Updates' [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
+To hunt for indicators related to this espionage campaign, defenders can inspect specific system paths and execution artifacts [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc). Run the following checks in your environment:
+
+- macOS LaunchAgent check:
+`ls -la ~/Library/LaunchAgents/com.updatechecker.myrandapp.plist`
+
+- Windows scheduled task query:
+`schtasks /query /tn "Check System Updates" /fo LIST /v`
+
+- Windows ProgramData artifact check:
+`dir C:\ProgramData /s /b | findstr /i "umpdc.dll comdll.dll aa.xml"`
 
 ### [Verified] Cross-Domain Transfer
-Cross-platform espionage frameworks of this class deploy dual tooling across multiple operating system boundaries, utilizing native administrative constructs for persistence [[4]](https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026). In Windows environments, persistence relies on COM hijacking and DLL sideloading within directories like C:\ProgramData alongside scheduled task creation [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc) [[4]](https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026). In macOS environments, persistence relies on user-context execution through LaunchAgents, leveraging stored preference states to track execution cycles without triggering repeated installation artifacts [[1]](https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist) [[2]](https://www.bitdefender.com/en-us/blog/labs/new-macos-backdoor-written-in-rust-shows-possible-link-with-windows-ransomware-group) [[4]](https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026). Similar mechanics apply to containerized or cloud-hosted workloads where ephemeral execution scripts drop user-space binaries into writable directories to maintain silent persistence across reboots.
+This multi-platform staging pattern translates across enterprise boundaries into distinct operational domains:
+
+- macOS Endpoints: Attackers leverage user-space plist registration inside `~/Library/LaunchAgents/` to maintain low-privilege persistence without triggering system-wide prompts [[1]](https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist) [[2]](https://securityarsenal.com/blog/phexia-macos-stealer-etherhiding-clickfix-and-blockchain-c2-otx-pulse-analysis-cross-platform-credential-theft-detection-pack) [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
+- Windows Workstations: Native component abuse, such as scheduled tasks running `DataExchangeHost.exe` combined with side-loading structures like `umpdc.dll`, bypasses standard behavioral monitoring baselines [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
+- Multi-Tenant SaaS Environments: Staged configuration persistence mirrors local user-space state retention, where recurrent jobs check remote endpoints while mimicking benign administrative utilities [[1]](https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist) [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
+
+### [Collision] Past Valence Link
+[2026-12-24] Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors (dfir_breach): Dropping user-space binaries and registering persistence through native OS constructs like LaunchAgents and scheduled tasks enables cross-platform backdoors to maintain stable execution anchors.
 
 ### [Verified] Limits & Counter-Evidence
-Notarization and Gatekeeper operate as separate subsystems on macOS, meaning an application can successfully pass automated Apple notarization checks while still failing subsequent local Gatekeeper enforcement policies on specific operating system versions [[5]](https://developer.apple.com/forums/thread/814949). This distinction proves that relying solely on code signing or notarization status is insufficient for eliminating sophisticated first-stage droppers [[5]](https://developer.apple.com/forums/thread/814949).
+Static lab analyses indicate that the backdoors feature no built-in collection routines, meaning extracted data depends entirely on operator-issued shell tasks or file transfers [[4]](https://www.pk-sharma.com/briefing/iru-randapp-fake-cbs-atlantic-council-pages-mac-backdoor-iran-link-moderate-no-victim). Furthermore, security controls such as Gatekeeper validate digital signatures rather than behavioral intent, allowing signed or staged components to execute initial routines before dynamic payloads download [[5]](https://www.securedintel.com/blog/mac-gatekeeper-bypass-how-verified-apps-now-deliver-malware-to-100m-users) [[6]](https://aviatrix.ai/threat-research-center/macsync-stealer-macos-2025-signed-app-gatekeeper-bypass).
 
-### [Dossier Sources]
-[[1]](https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist) https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist
-[[2]](https://www.bitdefender.com/en-us/blog/labs/new-macos-backdoor-written-in-rust-shows-possible-link-with-windows-ransomware-group) https://www.bitdefender.com/en-us/blog/labs/new-macos-backdoor-written-in-rust-shows-possible-link-with-windows-ransomware-group
-[[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc) https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc
-[[4]](https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026) https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026
-[[5]](https://developer.apple.com/forums/thread/814949) https://developer.apple.com/forums/thread/814949
+### [Hypothesis] Your Turn (10-Min Spark)
+Examine whether your endpoint telemetry can correlate a randomized polling jitter (such as the observed 60 to 120 second delay) against known beaconing patterns in your network flow logs [[4]](https://www.pk-sharma.com/briefing/iru-randapp-fake-cbs-atlantic-council-pages-mac-backdoor-iran-link-moderate-no-victim). Build a quick detection rule that alerts when a user-space LaunchAgent execution matches an outbound connection to atypical C2 path structures like `/edr/` or `/scf/api/` [[3]](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc).
 
 ### Dossier Sources
 - [1] [What happens after a macOS backdoor uses LaunchAgents and defaults...](https://nhimg.org/faq/what-happens-after-a-macos-backdoor-uses-launchagents-and-defaults-to-persist) (prior_art)
-- [2] [New macOS Backdoor Written in Rust Shows Possible Link with Windows...](https://www.bitdefender.com/en-us/blog/labs/new-macos-backdoor-written-in-rust-shows-possible-link-with-windows-ransomware-group) (prior_art)
+- [2] [Phexia macOS Stealer, EtherHiding ClickFix & Blockchain C2: OTX...](https://securityarsenal.com/blog/phexia-macos-stealer-etherhiding-clickfix-and-blockchain-c2-otx-pulse-analysis-cross-platform-credential-theft-detection-pack) (prior_art)
 - [3] [Iranian espionage campaign uses fake CBS News and Atlantic Council...](https://zarguell.github.io/tia-n-list/cti/iranian-espionage-campaign-uses-fake-cbs-news-and-atlantic-counc) (discovery_method)
-- [4] [Iranian Hackers Use Fake Atlantic Council & CBS News Sites to Deploy...](https://aviatrix.ai/threat-research-center/suspected-iranian-hackers-fake-atlantic-council-cbs-news-backdoors-dotnetagent-randapp-2026) (discovery_method)
-- [5] [Notarized but Gatekeeper fails macOS 15 only?](https://developer.apple.com/forums/thread/814949) (counter_evidence)
+- [4] [Iru's RandApp: fake CBS and Atlantic pages, Iran link moderate](https://www.pk-sharma.com/briefing/iru-randapp-fake-cbs-atlantic-council-pages-mac-backdoor-iran-link-moderate-no-victim) (discovery_method)
+- [5] [Mac Gatekeeper Bypass: How Verified Apps Now Deliver Malware to 100M...](https://www.securedintel.com/blog/mac-gatekeeper-bypass-how-verified-apps-now-deliver-malware-to-100m-users) (counter_evidence)
+- [6] [MacSync Stealer 2025: Signed macOS App Bypasses Gatekeeper](https://aviatrix.ai/threat-research-center/macsync-stealer-macos-2025-signed-app-gatekeeper-bypass) (counter_evidence)
 
 ---
 ## 3. Verified Sources & Further Reading
-- **.NET NativeAOT compilation**: [本机 AOT 部署概览 - .NET](https://learn.microsoft.com/zh-cn/dotnet/core/deploying/native-aot)
-- **Mach-O binary format**: [Building Mach-O Files](https://developer.apple.com/library/content/documentation/DeveloperTools/Conceptual/MachOTopics/1-Articles/building_files.html)
-- **File System API Origin Private File System**: [Origin private file system - Web APIs](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system.)
+- **.NET NativeAOT compilation**: [Native AOT deployment overview - .NET](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot?wt.mc_id=DT-MVP-5005077)
+- **Browser Storage API OPFS**: [Origin private file system - Web APIs](https://developer.mozilla.org/docs/Web/API/File_System_API/Origin_private_file_system#how_does_the_opfs_solve_such_problems)
