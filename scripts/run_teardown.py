@@ -271,7 +271,7 @@ def _clean_doc_url(url: str) -> str:
         u = u[:-3]
     if "#//apple" in u and not re.search(r"#//apple_ref/doc/uid/\S+", u):
         u = u.split("#", 1)[0]
-    return u
+    return u.rstrip(".,;:")
 
 
 def _strip_stray_cjk(md: str) -> str:
@@ -1487,6 +1487,28 @@ def _check_url_live(url: str, timeout: int = 6) -> bool:
         return False
 
 
+def _is_recap_of_article(article_title: str, cand_title: str, cand_url: str) -> bool:
+    """Drops aggregator/mirror recaps whose title or URL slug heavily mirrors the original article."""
+    stop = {
+        "a", "an", "and", "are", "as", "at", "by", "for", "from", "how", "in",
+        "into", "is", "it", "its", "new", "of", "on", "or", "over", "that",
+        "the", "their", "this", "to", "using", "uses", "via", "with", "blog",
+        "report", "analysis", "security", "research", "threat", "campaign",
+    }
+    def _toks(text: str) -> Set[str]:
+        return {w for w in re.findall(r"[a-z0-9]{3,}", text.lower()) if w not in stop}
+    art_toks = _toks(article_title)
+    if len(art_toks) < 4:
+        return False
+    cand_toks = _toks(cand_title)
+    slug_toks = _toks(urlparse(cand_url).path.replace("-", " ").replace("_", " "))
+    if cand_toks and (len(art_toks & cand_toks) / len(art_toks)) >= 0.60:
+        return True
+    if slug_toks and (len(art_toks & slug_toks) / len(art_toks)) >= 0.60:
+        return True
+    return False
+
+
 def _search_research_links(
     tavily: TavilyClient,
     query: str,
@@ -1494,6 +1516,7 @@ def _search_research_links(
     angle: str,
     seen_urls: Set[str],
     max_keep: int = 2,
+    article_title: str = "",
 ) -> List[Dict[str, str]]:
     """Run targeted Tavily search, prefer primary blogs over cross-posts, and check HTTP live status."""
     candidates: List[Dict[str, str]] = []
@@ -1515,6 +1538,9 @@ def _search_research_links(
         if any(bad in netloc for bad in _DOSSIER_SKIP_DOMAINS):
             continue
         title = _clean_doc_title(str(item.get("title") or raw_url))
+        if article_title and _is_recap_of_article(article_title, title, raw_url):
+            print(f"[Stage 1.5] Dropped recap/mirror link ({angle}): {raw_url}")
+            continue
         snippet = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()[:1500]
         if not snippet:
             continue
@@ -1622,7 +1648,7 @@ def stage_1_5_build_research_dossier(
     sources: List[Dict[str, str]] = []
     if shape != "cloud_roundup":
         for q in queries:
-            hits = _search_research_links(tavily, q["query"], article["url"], q["angle"], seen_urls, max_keep=2)
+            hits = _search_research_links(tavily, q["query"], article["url"], q["angle"], seen_urls, max_keep=2, article_title=article["title"])
             sources.extend(hits)
             print(f"[Stage 1.5] {q['angle']}: {len(hits)} live source(s) for '{q['query'][:60]}'")
     else:
@@ -1720,19 +1746,17 @@ Output JSON ONLY with this exact schema:
                 old_n = int(m.group(1))
                 return f"[[{remap.get(old_n, old_n)}]]({m.group(2)})"
             dossier_md = re.sub(r"\[\[(\d+)\]\]\((https?://[^\s)]+)\)", _remap_pill, dossier_md)
-            missing_refs = [n for n in refs_to_show if sources[n - 1]["url"] not in dossier_md]
-            if "### Dossier Sources" not in dossier_md and "### Connected Prior Art" not in dossier_md:
-                src_lines = [
-                    f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
-                    for n in refs_to_show
-                ]
-                dossier_md = dossier_md.rstrip() + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
-            elif missing_refs:
-                src_lines = [
-                    f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
-                    for n in missing_refs
-                ]
-                dossier_md = dossier_md.rstrip() + "\n" + "\n".join(src_lines)
+            # Strip any LLM-generated sources heading (e.g. ### [Dossier Sources]) to avoid duplicates
+            dossier_md = re.sub(
+                r"(?ims)^###\s*\[?(?:Dossier Sources|Connected Prior Art)\]?\s*$.*?(?=^###?\s|\Z)",
+                "",
+                dossier_md,
+            ).rstrip()
+            src_lines = [
+                f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({sources[n - 1]['angle']})"
+                for n in refs_to_show
+            ]
+            dossier_md = dossier_md + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
     return dossier_md, local_allowed, log_entry
 
 

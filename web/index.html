@@ -1922,7 +1922,10 @@ let lang = m ? m[1].toLowerCase() : "";
             cur.replaceWith(card);
             card.appendChild(head);
 
-            const isSources = /^Dossier Sources$/i.test(rawTitle);
+            const isSources = /^\[?Dossier Sources\]?$/i.test(rawTitle);
+            if (/^\[Dossier Sources\]$/i.test(rawTitle)) {
+              card.dataset.rawDossierSources = "1";
+            }
             let inner = card.nextElementSibling;
             while (inner && inner.tagName !== "H3" && inner.tagName !== "H2" && inner.tagName !== "HR") {
               const nextEl = inner.nextElementSibling;
@@ -1998,28 +2001,31 @@ let lang = m ? m[1].toLowerCase() : "";
           tnode.nodeValue = tnode.nodeValue.replace(/\s*Link [^.\n]{3,90} directly\.?/gi, "");
         }
       }
-      // Sequentially renumber sparse .cite-pill citations ([1],[2],[3],[6],[7],[8] -> [1..6]) and sync Dossier Sources
-      const seenPillNums = new Map();
-      articleEl.querySelectorAll("a.cite-pill").forEach(a => {
-        const m = (a.textContent || "").trim().match(/^\[(\d+)\]$/);
-        if (!m) return;
-        const oldN = m[1];
-        if (!seenPillNums.has(oldN)) seenPillNums.set(oldN, String(seenPillNums.size + 1));
+      // Hide duplicate raw [Dossier Sources] card whenever the clean Dossier Sources card is present
+      const rawDupCards = articleEl.querySelectorAll('.dossier-card[data-raw-dossier-sources="1"]');
+      if (rawDupCards.length && articleEl.querySelectorAll(".dossier-sources-list").length > rawDupCards.length) {
+        rawDupCards.forEach(c => c.remove());
+      }
+      // Sync .cite-pill numbers strictly by URL against Dossier Sources order so inline [N] === row [N]
+      const hrefToNum = new Map();
+      articleEl.querySelectorAll(".dossier-sources-list li").forEach((li, idx) => {
+        const numStr = String(idx + 1);
+        const ns = li.querySelector(".src-num");
+        if (ns) ns.textContent = "[" + numStr + "]";
+        const lk = li.querySelector("a[href]");
+        if (lk) {
+          hrefToNum.set(lk.href.replace(/\/+$/, ""), numStr);
+          const raw = (lk.textContent || "").trim();
+          if (raw && raw === raw.toLowerCase()) {
+            lk.textContent = raw.replace(/\b\w/g, c => c.toUpperCase());
+          }
+        }
       });
-      if (seenPillNums.size > 0) {
-        articleEl.querySelectorAll("a.cite-pill").forEach(a => {
-          const m = (a.textContent || "").trim().match(/^\[(\d+)\]$/);
-          if (m && seenPillNums.has(m[1])) a.textContent = "[" + seenPillNums.get(m[1]) + "]";
-        });
-        articleEl.querySelectorAll(".dossier-sources-list li").forEach((li, idx) => {
-          const ns = li.querySelector(".src-num");
-          if (ns) ns.textContent = "[" + (idx + 1) + "]";
-          const lk = li.querySelector("a");
-          if (lk) {
-            const raw = (lk.textContent || "").trim();
-            if (raw === raw.toLowerCase() && raw.includes(" ")) {
-              lk.textContent = raw.replace(/\b\w/g, c => c.toUpperCase());
-            }
+      if (hrefToNum.size > 0) {
+        articleEl.querySelectorAll("a.cite-pill[href]").forEach(a => {
+          const key = a.href.replace(/\/+$/, "");
+          if (hrefToNum.has(key)) {
+            a.textContent = "[" + hrefToNum.get(key) + "]";
           }
         });
       }
