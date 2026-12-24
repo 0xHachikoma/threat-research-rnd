@@ -56,7 +56,12 @@ from tavily import TavilyClient
 # Configuration
 # ---------------------------------------------------------------------------
 
-MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-helium").strip()
+FREE_MODEL_FALLBACKS = [
+    m for m in [MODEL_NAME, "gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    if m
+]
+FREE_MODEL_FALLBACKS = list(dict.fromkeys(FREE_MODEL_FALLBACKS))
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
 DATA_DIR = REPO_ROOT / "data"
@@ -188,25 +193,38 @@ def call_gemini(
     cfg_kwargs: Dict[str, Any] = {"temperature": temperature}
     if json_mode:
         cfg_kwargs["response_mime_type"] = "application/json"
-    for attempt in range(1, retries + 1):
-        try:
-            resp = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=types.GenerateContentConfig(**cfg_kwargs),
-            )
-            return (resp.text or "").strip()
-        except Exception as exc:
-            msg = str(exc)
-            transient = any(
-                k in msg for k in ("429", "RESOURCE_EXHAUSTED", "503", "500", "UNAVAILABLE")
-            )
-            if transient and attempt < retries:
-                wait = base_delay * attempt
-                print(f"[WARN] Gemini transient error ({attempt}/{retries}); sleeping {wait}s...")
-                time.sleep(wait)
-            else:
-                raise
+    last_exc: Optional[Exception] = None
+    for model_id in FREE_MODEL_FALLBACKS:
+        for attempt in range(1, min(retries, 3) + 1):
+            try:
+                resp = client.models.generate_content(
+                    model=model_id,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(**cfg_kwargs),
+                )
+                return (resp.text or "").strip()
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc)
+                not_found = any(k in msg for k in ("404", "NOT_FOUND", "not found", "does not exist"))
+                transient = any(
+                    k in msg for k in ("429", "RESOURCE_EXHAUSTED", "503", "500", "UNAVAILABLE")
+                )
+                if not_found:
+                    print(f"[WARN] Model {model_id} unavailable on this key; trying next free-tier model...")
+                    break
+                if transient:
+                    if attempt < min(retries, 3):
+                        wait = base_delay * attempt
+                        print(f"[WARN] {model_id} transient error ({attempt}/{min(retries, 3)}); sleeping {wait}s...")
+                        time.sleep(wait)
+                    else:
+                        print(f"[WARN] {model_id} hit repeated rate/capacity limits; falling back to next free-tier model...")
+                        break
+                else:
+                    raise
+    if last_exc:
+        raise last_exc
     raise RuntimeError("Exceeded Gemini retry attempts.")
 
 
@@ -1433,7 +1451,7 @@ def _search_research_links(
     candidates: List[Dict[str, str]] = []
     article_norm = article_url.rstrip("/.,;").lower()
     try:
-        res = tavily.search(query=query, max_results=6, search_depth="basic")
+        res = tavily.search(query=query, max_results=8, search_depth="advanced")
     except Exception as exc:
         print(f"[Stage 1.5] Tavily error ({angle}): {exc}")
         return []
@@ -1449,7 +1467,7 @@ def _search_research_links(
         if any(bad in netloc for bad in _DOSSIER_SKIP_DOMAINS):
             continue
         title = _clean_doc_title(str(item.get("title") or raw_url))
-        snippet = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()[:420]
+        snippet = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()[:1500]
         if not snippet:
             continue
         is_crosspost = any(cp in netloc for cp in _CROSSPOST_DOMAINS)
@@ -1790,7 +1808,8 @@ When the section DOES contain technical artifacts ({code_count} code block(s)), 
 VOICE RULES:
 - Start directly with the technical substance - NO preamble ("Here is...", "Here's the breakdown...", "Below is...").
 - NEVER mention the reader's resume, background, or skill level ("for our macOS/SaaS teammate", etc.). Write sharp, authoritative, team-ready notes you could hand straight to junior analysts.
-- Cite `[Exact Title](Exact URL)` ONLY from Verified Concept Docs JSON below, and ONLY when discussing that doc's exact `concept`. NEVER invent URLs.
+- Cite `[Exact Title](Exact URL)` inline immediately after EVERY technical claim backed by Verified Concept Docs JSON below. NEVER invent URLs.
+- If you explain an OS/API/tool mechanic from general knowledge that is NOT backed by the article text or Verified Concept Docs JSON below, append `(general reasoning, verify)` at the end of that bullet so the reader knows it is unsourced.
 - Keep it tight and dense (usually 3–6 sharp bullets, 80–260 words max).
 
 5 ANALYST LENSES (pick ONLY the 1–3 that reveal genuinely NEW insight on THIS section):

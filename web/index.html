@@ -864,6 +864,27 @@
       .hud-btn { font-size: 10px; padding: 4px 7px; flex-shrink: 0; }
       .hud-btn.icon-only { padding: 4px 7px; flex-shrink: 0; }
     }
+  
+    .prose a.cite-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1.25;
+      padding: 1px 6px;
+      margin: 0 2px;
+      border-radius: 999px;
+      background: var(--surface-2, var(--surface));
+      border: 1px solid var(--border);
+      color: var(--accent);
+      text-decoration: none;
+      vertical-align: 1px;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .prose a.cite-pill:hover {
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+
   </style>
 </head>
 <body class="view-index">
@@ -1447,6 +1468,20 @@
           h1El.insertAdjacentElement("afterend", existingEb);
         }
       }
+
+      
+      // Open external article links in a new tab and style numeric [[N]] citations as pills
+      articleEl.querySelectorAll("a[href]").forEach(a => {
+        const href = (a.getAttribute("href") || "").trim();
+        const txt = (a.textContent || "").trim();
+        if (/^https?:\/\//i.test(href)) {
+          a.setAttribute("target", "_blank");
+          a.setAttribute("rel", "noopener noreferrer");
+        }
+        if (/^\[\d+\]$/.test(txt) || /^\d+$/.test(txt) && a.closest("p, li")?.textContent?.includes("[" + txt + "]")) {
+          a.classList.add("cite-pill");
+        }
+      });
 
       // Upgrade direct MP4/WebM/MOV video links into native inline <video controls> players
       articleEl.querySelectorAll("a[href]").forEach(a => {
