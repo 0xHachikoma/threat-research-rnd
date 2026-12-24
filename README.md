@@ -59,4 +59,5 @@ When documenting an original or undiscovered finding, use this 7-part structure:
 ## Teardown Index
 
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-24** · [Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors](teardowns/2026-12-24-iranian-espionage-campaign-uses-fake-atlantic-co.md) · ~23 min · 3 docs · 1 Q&As
 - [ ] **2026-12-24** · [Escaping the Lean web editor's sandbox](teardowns/2026-12-24-escaping-the-lean-web-editor-s-sandbox.md) · ~4 min · 2 docs · 1 Q&As
