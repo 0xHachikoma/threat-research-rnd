@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "date": "2026-12-24",
+    "title": "Escaping the Lean web editor's sandbox",
+    "shape": "novel_primitive",
+    "primitive": "Omitting the --unshare-ipc flag in low-level sandbox construction primitives leaves multi-tenant sessions sharing inter-process communication namespaces.",
+    "discovery_method": "Targeted security campaign and source code review of multi-tenant web editor isolation boundaries.",
+    "anomaly": "Low-level sandboxing toolkits rely completely on explicit command-line arguments to establish security controls, as they ship with no default isolation policy."
+  }
+]
