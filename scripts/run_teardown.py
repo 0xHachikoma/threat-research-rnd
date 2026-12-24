@@ -59,7 +59,8 @@ from tavily import TavilyClient
 MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEARDOWNS_DIR = REPO_ROOT / "teardowns"
-STATE_FILE = REPO_ROOT / "data" / "seen_urls.json"
+DATA_DIR = REPO_ROOT / "data"
+STATE_FILE = DATA_DIR / "seen_urls.json"
 README_FILE = REPO_ROOT / "README.md"
 
 HTTP_HEADERS = {
