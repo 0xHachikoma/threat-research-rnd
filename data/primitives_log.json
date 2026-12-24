@@ -14,5 +14,13 @@
     "primitive": "Watering hole style staging via lookalike high-profile media domains to distribute cross-platform backdoors.",
     "discovery_method": "Sigma rule analysis and threat intelligence reporting",
     "anomaly": "The operation masquerades malicious stagers as legitimate system binaries like DataExchangeHost outside of the System32 directory."
+  },
+  {
+    "date": "2026-12-24",
+    "title": "ARTEX Detection Report",
+    "shape": "dfir_breach",
+    "primitive": "Autonomous AI agent frameworks treat enterprise network traversal and credential harvesting as an automated reinforcement learning optimization problem.",
+    "discovery_method": "Incident response runbooks and threat intelligence reports analyzing automated multi-agent attack patterns",
+    "anomaly": "ARTEX explicitly targets and singles out enterprise hosts lacking EDR protection during its traversal phase."
   }
 ]
