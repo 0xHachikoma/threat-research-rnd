@@ -311,25 +311,190 @@
     .row-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
     .empty { padding: 48px 0; text-align: center; color: var(--muted); font-size: 14px; }
 
-    /* Knowledge tree: built from the index's own rows, tabs and type */
+    /* Knowledge tree: Card Shelf view (consistent Inter + JetBrains Mono) */
     .rank-strip a, .idx-hero p a { color: var(--teal); }
-    .row.tree-row { grid-template-columns: 14px 150px 1fr auto; }
-    .tree-row .row-date { grid-column: auto; font-family: var(--font-sans); font-size: 14.5px; font-weight: 500; color: var(--ink); }
-    .tree-row .row-title { font-weight: 400; font-size: 13.5px; color: var(--muted); }
-    .tree-ask { font-size: 16px; color: var(--ink); line-height: 1.5; margin: 0 0 8px; }
-    .tree-item { padding: 14px 2px; border-bottom: 1px solid var(--border); }
-    .tree-item h3 { font-size: 14.5px; font-weight: 500; color: var(--ink); margin-bottom: 4px; }
+    .shelf-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 14px;
+      margin-top: 4px;
+    }
+    .shelf-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-family: var(--font-sans);
+      transition: border-color 0.14s ease;
+    }
+    .shelf-card:hover { border-color: var(--accent-border); }
+    .shelf-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .shelf-title-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      text-align: left;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+      line-height: 1.3;
+    }
+    .shelf-title-btn:hover { color: var(--accent); }
+    .shelf-sub {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+    .shelf-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .shelf-pill {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .shelf-pill.accent {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .shelf-pill.teal {
+      border-color: rgba(78, 168, 166, 0.34);
+      background: var(--teal-soft);
+      color: var(--teal);
+    }
+    .shelf-bar {
+      height: 4px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .shelf-bar > span {
+      display: block;
+      height: 100%;
+      background: var(--teal);
+      border-radius: 999px;
+      transition: width 0.2s ease;
+    }
+    .shelf-q {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      color: var(--ink);
+      line-height: 1.45;
+      border-left: 2px solid var(--accent);
+      padding-left: 10px;
+    }
+    .shelf-cases {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    .shelf-case {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+    }
+    .shelf-case-title {
+      color: var(--text);
+      overflow-wrap: anywhere;
+      line-height: 1.35;
+    }
+    .shelf-case-title a {
+      color: var(--ink);
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .shelf-case-title a:hover { color: var(--teal); }
+    .shelf-case-host {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .shelf-case-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--border);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .shelf-case-dot.done { background: var(--teal); }
+    .shelf-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .shelf-more {
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+    .shelf-more:hover { text-decoration: underline; }
+    .shelf-open-all {
+      border: 0;
+      background: transparent;
+      color: var(--teal);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+    .shelf-open-all:hover { text-decoration: underline; }
+    .tree-ask {
+      font-family: var(--font-sans);
+      font-size: 15.5px;
+      color: var(--ink);
+      line-height: 1.5;
+      margin: 6px 0 8px;
+      border-left: 2px solid var(--accent);
+      padding-left: 12px;
+    }
+    .tree-item { padding: 14px 2px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); }
+    .tree-item h3 { font-family: var(--font-sans); font-size: 14.5px; font-weight: 500; color: var(--ink); margin-bottom: 4px; }
     .tree-item .row-meta a { color: var(--teal); cursor: pointer; text-decoration: none; }
-    .tree-item details { margin-top: 8px; font-size: 13.5px; line-height: 1.6; }
+    .tree-item details { margin-top: 8px; font-family: var(--font-sans); font-size: 13.5px; line-height: 1.6; }
     .tree-item summary { cursor: pointer; color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }
     .tree-item summary:hover, .tree-item details[open] summary { color: var(--ink); }
     .tree-item ol { padding-left: 20px; margin-top: 6px; }
     .tree-item details p { margin-top: 6px; }
-    @media (max-width: 900px) {
-      .row.tree-row { grid-template-columns: 14px minmax(0, 1fr); }
-      .tree-row .row-date { grid-column: 2; grid-row: 1; }
-      .tree-row .row-title { grid-column: 2; grid-row: 2; }
-      .tree-row .row-meta { grid-column: 2; grid-row: 3; }
+    @media (max-width: 720px) {
+      .shelf-grid { grid-template-columns: 1fr; }
     }
 
     /* Article Prose */
@@ -1474,6 +1639,8 @@
     .sort((a, b) => findingsBy(kind, b).length - findingsBy(kind, a).length);
   const nameOf = (entry) => entry.nickname || entry.name;
 
+  const shelfExpanded = new Set();
+
   function renderTree(route) {
     const [, kindArg, key] = String(route || "tree").split("/");
     const kind = kindArg === "moves" ? "moves" : "primitives";
@@ -1516,14 +1683,39 @@
           <p>${Object.keys(library.cases).length} articles, ${keys.length} ${kind === "moves" ? "ways of finding things" : "reasons things break"}.</p>
         </div>
         ${tabs}
-        <div>${keys.map(k => {
+        <div class="shelf-grid">${keys.map(k => {
           const e = library[kind][k];
           const leaves = findingsBy(kind, k);
-          return `<div class="row tree-row" role="button" tabindex="0" data-go="tree/${kind}/${escapeHtml(k)}">
-            <span class="read-dot ${readIn(leaves) === leaves.length ? "done" : ""}"></span>
-            <span class="row-date">${escapeHtml(nameOf(e))}</span>
-            <span class="row-title">${escapeHtml(e.question || e.idea || "")}</span>
-            <span class="row-meta">${readIn(leaves)}/${leaves.length} read</span>
+          const done = readIn(leaves);
+          const pct = leaves.length ? Math.round((done / leaves.length) * 100) : 0;
+          const expId = kind + ":" + k;
+          const isOpen = shelfExpanded.has(expId);
+          const shown = isOpen ? leaves : leaves.slice(0, 2);
+          return `<div class="shelf-card">
+            <div class="shelf-top">
+              <div>
+                <button class="shelf-title-btn" type="button" data-go="tree/${kind}/${escapeHtml(k)}">${escapeHtml(nameOf(e))}</button>
+                <div class="shelf-sub">${escapeHtml(e.idea || "")}</div>
+              </div>
+              <div class="shelf-badges">
+                ${e.status === "proposed" ? `<span class="shelf-pill accent">proposed</span>` : ""}
+                <span class="shelf-pill teal">${done}/${leaves.length}</span>
+              </div>
+            </div>
+            <div class="shelf-bar" title="${done} of ${leaves.length} read"><span style="width:${pct}%"></span></div>
+            ${e.question ? `<div class="shelf-q">${escapeHtml(e.question)}</div>` : ""}
+            <div class="shelf-cases">
+              ${shown.map(({ c, f }) => `<div class="shelf-case">
+                <span class="shelf-case-title"><span class="shelf-case-dot ${read.has(c.path) ? "done" : ""}"></span>${caseLink(c, f.title)}</span>
+                <span class="shelf-case-host">${escapeHtml(hostOf(c.url))}</span>
+              </div>`).join("")}
+            </div>
+            <div class="shelf-foot">
+              ${leaves.length > 2
+                ? `<button class="shelf-more" type="button" data-expand="${escapeHtml(expId)}">${isOpen ? "Show less" : `+ ${leaves.length - 2} more`}</button>`
+                : `<span></span>`}
+              <button class="shelf-open-all" type="button" data-go="tree/${kind}/${escapeHtml(k)}">view details →</button>
+            </div>
           </div>`;
         }).join("") || `<div class="empty">Nothing filed yet. Run an article first.</div>`}</div>`;
     }
@@ -1536,6 +1728,13 @@
       };
       b.addEventListener("click", open);
       if (b.tagName !== "BUTTON") b.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    });
+    app.querySelectorAll("[data-expand]").forEach(b => {
+      b.addEventListener("click", () => {
+        const id = b.dataset.expand;
+        shelfExpanded.has(id) ? shelfExpanded.delete(id) : shelfExpanded.add(id);
+        renderTree(hash.slice(1));
+      });
     });
     wireOpen(app);
   }
