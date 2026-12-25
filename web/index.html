@@ -311,6 +311,27 @@
     .row-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
     .empty { padding: 48px 0; text-align: center; color: var(--muted); font-size: 14px; }
 
+    /* Knowledge tree: built from the index's own rows, tabs and type */
+    .rank-strip a, .idx-hero p a { color: var(--teal); }
+    .row.tree-row { grid-template-columns: 14px 150px 1fr auto; }
+    .tree-row .row-date { grid-column: auto; font-family: var(--font-sans); font-size: 14.5px; font-weight: 500; color: var(--ink); }
+    .tree-row .row-title { font-weight: 400; font-size: 13.5px; color: var(--muted); }
+    .tree-ask { font-size: 16px; color: var(--ink); line-height: 1.5; margin: 0 0 8px; }
+    .tree-item { padding: 14px 2px; border-bottom: 1px solid var(--border); }
+    .tree-item h3 { font-size: 14.5px; font-weight: 500; color: var(--ink); margin-bottom: 4px; }
+    .tree-item .row-meta a { color: var(--teal); cursor: pointer; text-decoration: none; }
+    .tree-item details { margin-top: 8px; font-size: 13.5px; line-height: 1.6; }
+    .tree-item summary { cursor: pointer; color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }
+    .tree-item summary:hover, .tree-item details[open] summary { color: var(--ink); }
+    .tree-item ol { padding-left: 20px; margin-top: 6px; }
+    .tree-item details p { margin-top: 6px; }
+    @media (max-width: 900px) {
+      .row.tree-row { grid-template-columns: 14px minmax(0, 1fr); }
+      .tree-row .row-date { grid-column: 2; grid-row: 1; }
+      .tree-row .row-title { grid-column: 2; grid-row: 2; }
+      .tree-row .row-meta { grid-column: 2; grid-row: 3; }
+    }
+
     /* Article Prose */
     .dejavu-pill {
       display: none;
@@ -1223,6 +1244,7 @@
   ];
 
   let items = [];
+  let library = { primitives: {}, moves: {}, cases: {} };
   let activeTag = "all";
   let currentPath = "";
   let currentTitle = "";
@@ -1365,6 +1387,8 @@
           <span>${readCount}/${items.length} read</span>
           <span>·</span>
           <span>● read · ○ unread</span>
+          <span>·</span>
+          <a href="#tree" id="toTree">Tree view</a>
         </div>
       </div>
       ${allTags.length ? `<div class="filters">
@@ -1383,6 +1407,7 @@
       </div>
     `;
 
+    document.getElementById("toTree").addEventListener("click", (e) => { e.preventDefault(); renderTree("tree"); });
     app.querySelectorAll(".filter-btn").forEach(b => b.addEventListener("click", () => {
       activeTag = b.dataset.tag;
       renderIndex();
@@ -1431,25 +1456,108 @@
     };
   }
 
-  // Cross-article "Déjà Vu" Pattern Memory in localStorage
-  function updateAndCheckDejaVu(path, title, artifacts) {
-    const mem = lsGet("rnd_artifact_mem", {});
-    const livePaths = new Set((items || []).map(it => it.path));
-    for (const key of Object.keys(mem)) {
-      if (livePaths.size && !livePaths.has(key)) delete mem[key];
+  // Knowledge tree: built from data/library.json
+  const findingsBy = (kind, key) => Object.values(library.cases).flatMap(c =>
+    c.findings
+      .filter(f => kind === "primitives" ? f.primitive === key : f.moves.includes(key))
+      .map(f => ({ c, f })));
+  const hasArticle = (path) => items.some(it => it.path === path);
+  const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "source"; } };
+  const shortTitle = (title) => title.replace(/\s+(?:\||·)\s+[^|·]{1,36}$/, "");
+  const caseLink = (c, label) => hasArticle(c.path)
+    ? `<a data-open="${escapeHtml(c.path)}">${escapeHtml(label || shortTitle(c.title))}</a>`
+    : `<a href="${escapeHtml(/^https:\/\//.test(c.url) ? c.url : "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(label || shortTitle(c.title))} ↗</a>`;
+  const wireOpen = (root) => root.querySelectorAll("a[data-open]").forEach(a =>
+    a.addEventListener("click", () => openTeardown(a.dataset.open)));
+  const usedKeys = (kind) => Object.keys(library[kind])
+    .filter(k => findingsBy(kind, k).length)
+    .sort((a, b) => findingsBy(kind, b).length - findingsBy(kind, a).length);
+  const nameOf = (entry) => entry.nickname || entry.name;
+
+  function renderTree(route) {
+    const [, kindArg, key] = String(route || "tree").split("/");
+    const kind = kindArg === "moves" ? "moves" : "primitives";
+    const hash = "#" + ["tree", kindArg, key].filter(Boolean).join("/");
+    document.body.className = "view-index";
+    currentPath = "";
+    if (location.hash !== hash) history.pushState(null, "", hash);
+    closeAllDrawers();
+    const app = document.getElementById("app");
+    const read = getReadSet();
+    const keys = usedKeys(kind);
+    const entry = library[kind][key];
+    const readIn = (leaves) => leaves.filter(({ c }) => read.has(c.path)).length;
+    const tabs = `<div class="filters">
+      <button class="filter-btn" type="button" data-go="articles">← articles</button>
+      <button class="filter-btn ${kind === "primitives" ? "active" : ""}" type="button" data-go="tree/primitives">why it broke</button>
+      <button class="filter-btn ${kind === "moves" ? "active" : ""}" type="button" data-go="tree/moves">how it was found</button>
+    </div>`;
+
+    if (entry) {
+      const leaves = findingsBy(kind, key);
+      app.innerHTML = `
+        <div class="idx-hero">
+          <h1>${escapeHtml(nameOf(entry))}</h1>
+          <p>${escapeHtml(entry.nickname ? entry.name + ". " : "")}${escapeHtml(entry.idea || "")}</p>
+          ${entry.question ? `<div class="tree-ask">${escapeHtml(entry.question)}</div>` : ""}
+        </div>
+        ${tabs}
+        ${leaves.map(({ c, f }) => `<div class="tree-item">
+          <h3>${escapeHtml(f.title)}</h3>
+          <div class="row-meta">${read.has(c.path) ? "read · " : ""}${escapeHtml(hostOf(c.url))} · ${caseLink(c, "open article")}</div>
+          <details><summary>what broke</summary><p>${escapeHtml(f.what_happened)}</p></details>
+          ${f.how_found.length ? `<details><summary>how they found it (${f.how_found.length} ${f.how_found.length === 1 ? "step" : "steps"})</summary>
+            <ol>${f.how_found.map(h => `<li>${escapeHtml(h.step)}</li>`).join("")}</ol></details>` : ""}
+        </div>`).join("")}`;
+    } else {
+      app.innerHTML = `
+        <div class="idx-hero">
+          <h1>Tree</h1>
+          <p>${Object.keys(library.cases).length} articles, ${keys.length} ${kind === "moves" ? "ways of finding things" : "reasons things break"}.</p>
+        </div>
+        ${tabs}
+        <div>${keys.map(k => {
+          const e = library[kind][k];
+          const leaves = findingsBy(kind, k);
+          return `<div class="row tree-row" role="button" tabindex="0" data-go="tree/${kind}/${escapeHtml(k)}">
+            <span class="read-dot ${readIn(leaves) === leaves.length ? "done" : ""}"></span>
+            <span class="row-date">${escapeHtml(nameOf(e))}</span>
+            <span class="row-title">${escapeHtml(e.question || e.idea || "")}</span>
+            <span class="row-meta">${readIn(leaves)}/${leaves.length} read</span>
+          </div>`;
+        }).join("") || `<div class="empty">Nothing filed yet. Run an article first.</div>`}</div>`;
     }
-    const flat = [...(artifacts["Event IDs"] || []), ...(artifacts["Processes / Files"] || []), ...(artifacts["CVEs"] || [])]
-      .filter(t => !isSyntheticLab(t));
-    const hits = new Map();
-    for (const [otherPath, info] of Object.entries(mem)) {
-      if (otherPath === path) continue;
-      if (info.title && title && info.title.trim().toLowerCase() === title.trim().toLowerCase()) continue;
-      const shared = (info.terms || []).filter(t => flat.includes(t));
-      if (shared.length) hits.set(otherPath, { title: info.title, shared: shared.slice(0, 4) });
-    }
-    mem[path] = { title, terms: flat.slice(0, 40) };
-    lsSet("rnd_artifact_mem", mem);
-    return [...hits.entries()];
+
+    app.querySelectorAll("[data-go]").forEach(b => {
+      const open = () => {
+        if (b.dataset.go === "articles") return renderIndex();
+        renderTree(b.dataset.go);
+        window.scrollTo({ top: 0 });
+      };
+      b.addEventListener("click", open);
+      if (b.tagName !== "BUTTON") b.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    });
+    wireOpen(app);
+  }
+
+  // Déjà vu: other articles that share a primitive with this one
+  function renderDejaVu(path) {
+    const box = document.getElementById("dejavuPill");
+    const current = Object.values(library.cases).find(c => c.path === path);
+    if (!box || !current) return;
+    const lines = [...new Set(current.findings.map(f => f.primitive).filter(Boolean))].map(key => {
+      const prim = library.primitives[key];
+      if (!prim) return "";
+      const others = [...new Map(findingsBy("primitives", key)
+        .filter(x => x.c.url !== current.url).map(x => [x.c.url, x.c])).values()];
+      return others.length
+        ? `<div><strong>Déjà Vu:</strong> ${escapeHtml(prim.name)}. Also in ${others.map(c => caseLink(c)).join(", ")}</div>`
+        : `<div><strong>New in your tree:</strong> ${escapeHtml(prim.name)}</div>`;
+    }).join("");
+    if (!lines) return;
+    box.innerHTML = lines;
+    box.classList.add("show");
+    wireOpen(box);
   }
 
   function renderArtifactsDrawer() {
@@ -1600,7 +1708,8 @@
       if (h1El) {
         let t = (h1El.textContent || "").trim();
         t = t.replace(/^Teardown:\s*/i, "");
-        t = t.replace(/\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$/, "").trim();
+        const short = t.replace(/\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$/, "").trim();
+        if (!/\s(a|an|the|with|of|and|to|for|in|on)$/i.test(short)) t = short;
         h1El.textContent = t;
       }
       // Convert legacy "* Primary Source: ... - Original Article" list into a clean eyebrow link
@@ -1814,7 +1923,7 @@ let lang = m ? m[1].toLowerCase() : "";
       });
       articleEl.querySelectorAll("h2, h3").forEach(h => {
         const t = (h.textContent || "").trim();
-        const isWrap = /^(Key Terms Glossary|Research Dossier & Master Thread|(?:1|2)\.\s*Primitive Transfer Bridge|(?:2|3)\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|(?:3|4|5)\.\s*Verified Sources)/i.test(t);
+        const isWrap = /^(Key Terms Glossary|Case Card|Research Dossier & Master Thread|(?:1|2)\.\s*Primitive Transfer Bridge|(?:2|3)\.\s*Safe Personal-Mac Lab|4\.\s*Blind Recall Check|(?:3|4|5)\.\s*Verified Sources)/i.test(t);
         if (!isWrap) return;
         const level = h.tagName;
         h.classList.add("suppl-block");
@@ -2037,14 +2146,7 @@ let lang = m ? m[1].toLowerCase() : "";
       currentArtifacts = extractArtifacts(articleEl.innerText || "", articleEl);
       renderArtifactsDrawer();
       renderPinsDrawer();
-      const hits = updateAndCheckDejaVu(path, currentTitle, currentArtifacts);
-      const dv = document.getElementById("dejavuPill");
-      if (hits.length) {
-        const [hitPath, info] = hits[0];
-        dv.innerHTML = `<strong>Déjà Vu:</strong> ${info.shared.map(x => `<code>${escapeHtml(x)}</code>`).join(", ")} also appeared in <a data-jump-art="${escapeHtml(hitPath)}">${escapeHtml(info.title)}</a>`;
-        dv.classList.add("show");
-        dv.querySelector("a").addEventListener("click", () => openTeardown(hitPath));
-      }
+      renderDejaVu(path);
 
       // Apply saved Notes ON/OFF preference
       const artBodyEl = document.getElementById("articleBody");
@@ -2364,9 +2466,15 @@ let lang = m ? m[1].toLowerCase() : "";
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const readme = await res.text();
       items = parseReadmeIndex(readme);
+      try {
+        const lib = await fetch(`${RAW_BASE}/data/library.json?t=${Date.now()}`);
+        if (lib.ok) library = { ...library, ...(await lib.json()) };
+      } catch {}
       const routeFromHash = () => {
         const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
-        if (h && items.some(it => it.path === h)) {
+        if (h === "tree" || h.startsWith("tree/")) {
+          renderTree(h);
+        } else if (h && items.some(it => it.path === h)) {
           if (h !== currentPath) openTeardown(h);
         } else {
           renderIndex();

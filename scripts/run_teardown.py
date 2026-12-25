@@ -1,44 +1,28 @@
 #!/usr/bin/env python3
 """
-Valence Threat Research R&D Pipeline - v7 (Verbatim + Multi-Agent Beginner-Reader Loop)
+Valence: annotate one article, then file it in the knowledge tree.
 
-Research-grounded design:
-  - Stage 0 (Python, zero LLM): Parses the primary article into immutable sections &
-    blocks (prose, code, list). 100% of the original article is preserved verbatim.
-  - Stage 1 (LLM + Tavily): Concept & Doc Scout extracts non-obvious concepts and
-    fetches authoritative official docs (deterministic domain + overlap verification).
-  - Stage 2 (LLM, 1 small call/section): Section Annotator writes plain-English notes
-    & code walkthroughs anchored to each immutable section (never rewrites the source).
-  - Stage 3 (LLM): Beginner-Reader Agent (4 YOE threat researcher, AWS/SaaS, macOS,
-    non-C/C++) reads original + notes and emits concrete unanswered questions keyed
-    by section_id, routed to either "scout" (needs outside docs) or "annotator".
-  - Stage 4 (Bounded loop, max 2 rounds, Reflexion-style memory): Resolves concrete
-    questions with targeted Tavily lookups + inline Q&A notes for ONLY the affected
-    section. Stops as soon as 0 blocking questions remain or after Round 2.
-  - Stage 5 (LLM + CRITIC tool gate): Builds Before You Read, Glossary, Primitive
-    Transfer Bridge, Safe Personal-Mac Lab, and Blind Recall Check. Retries ONLY
-    Stage 5 on syntax/fence/loop errors.
-  - Stage 6 (Python): Deterministic Markdown Assembler.
+  Stage 0    verbatim parser (no LLM; the source is never rewritten)
+  Stage 0.5  depth gate
+  Stage 1    official docs for non-obvious concepts
+  Stage 1.5  research dossier (prior art, limits)
+  Stage 2    short notes per section
+  Stage 3    follow the article's own links, build the case card, update the library
+  Stage 4    context and glossary
+  Stage 5    assemble Markdown
 
-Local test mode (touches NO repo files, commits nothing):
-  GEMINI_API_KEY=... TAVILY_API_KEY=... \\
-    python3 run_teardown_v7.py --local https://objective-see.org/blog/blog_0x8A.html \\
-    --out /tmp/heartbreaker_v7.md
-
-CI / GitHub Actions mode (same env vars as v6):
-  python3 run_teardown_v7.py
+Local test (writes only next to --out):
+  python3 scripts/run_teardown.py --local <url> --out /tmp/x/teardown.md
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
+import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -51,6 +35,8 @@ from bs4 import BeautifulSoup, Tag
 from google import genai
 from google.genai import types
 from tavily import TavilyClient
+
+import library
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -171,9 +157,6 @@ IGNORED_HEADING_PATTERNS = (
 )
 
 MAX_CONCEPTS = 5
-MAX_GAP_ROUNDS = 2
-MAX_QUESTIONS_PER_ROUND = 6
-MAX_COMPANION_RETRIES = 2
 MIN_WORDS_BETWEEN_CALLS_SLEEP = 1.5
 
 # ---------------------------------------------------------------------------
@@ -189,9 +172,12 @@ def slugify(text: str, max_len: int = 48) -> str:
 def extract_json_payload(raw: str) -> Any:
     """Safely extracts JSON object or array from an LLM response."""
     cleaned = raw.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+    # Unwrap a fence only when it wraps the whole reply: code blocks inside JSON strings must survive
+    fence = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", cleaned)
     if fence:
         cleaned = fence.group(1).strip()
+    # Models often leave Windows paths and regexes unescaped inside JSON strings
+    cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r"\\\\", cleaned)
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
@@ -514,8 +500,13 @@ def _guess_code_lang(text: str) -> str:
 def _clean_article_title(raw_title: str) -> str:
     """Strip noisy blog site suffixes like ' | Wiz Blog' or ' · Embrace The Red'."""
     t = re.sub(r"\s+", " ", (raw_title or "").strip())
+    t = re.sub(r"^GitHub - [\w.-]+/[\w.-]+: ", "", t)
+    if len(t) > 100 and ". " in t[:100]:
+        t = t[: t.index(". ")]
     # Strip trailing " | Site", " · Site", " - Site", " em-dash Site"
-    t = re.sub(r"\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$", "", t).strip()
+    short = re.sub(r"\s+(?:\||·|\u2014|–|-)\s+(?:[A-Z][\w\s.&-]{1,36})$", "", t).strip()
+    if not re.search(r"(?i)\s(a|an|the|with|of|and|to|for|in|on)$", short):
+        t = short
     return t or raw_title.strip()
 
 
@@ -1006,6 +997,9 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
             fetch_err = requests.HTTPError(f"{resp.status_code} blocked direct fetch for {url}")
         else:
             resp.raise_for_status()
+            # Without a declared charset, requests assumes Latin-1 and garbles UTF-8 pages
+            if "charset" not in resp.headers.get("Content-Type", "").lower():
+                resp.encoding = resp.apparent_encoding
             html = resp.text
             # Detect Cloudflare JS challenge page disguised as 200
             if "cf-browser-verification" in html.lower() or "just a moment..." in html[:2000].lower():
@@ -1484,8 +1478,6 @@ def stage_1_scout_docs(
 # Stage 1.5 - Valence Research Dossier (Adaptive, Live-Verified, Null-Hypothesis)
 # ---------------------------------------------------------------------------
 
-PRIMITIVES_LOG_FILE = DATA_DIR / "primitives_log.json"
-
 _DOSSIER_SKIP_DOMAINS = (
     "vertexaisearch.cloud.google.com",
     "linkedin.com",
@@ -1498,32 +1490,6 @@ _DOSSIER_SKIP_DOMAINS = (
 )
 
 _CROSSPOST_DOMAINS = ("dev.to", "medium.com", "hashnode.dev", "substack.com")
-
-
-def load_primitives_log() -> List[Dict[str, str]]:
-    if not PRIMITIVES_LOG_FILE.exists():
-        return []
-    try:
-        data = json.loads(PRIMITIVES_LOG_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
-
-
-def append_primitives_log(entry: Dict[str, str]) -> None:
-    if not entry or not entry.get("primitive"):
-        return
-    PRIMITIVES_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    items = load_primitives_log()
-    norm_title = entry.get("title", "").strip().lower()
-    if any(x.get("title", "").strip().lower() == norm_title for x in items):
-        return
-    items.append(entry)
-    # Keep log compact and bounded to the last 200 teardowns
-    PRIMITIVES_LOG_FILE.write_text(
-        json.dumps(items[-200:], indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
 
 
 def _check_url_live(url: str, timeout: int = 6) -> bool:
@@ -1731,7 +1697,7 @@ def stage_1_5_build_research_dossier(
     tavily: TavilyClient,
     article: Dict[str, Any],
     allowed_urls: Set[str],
-) -> Tuple[str, Set[str], Optional[Dict[str, str]]]:
+) -> Tuple[str, Set[str]]:
     """Build adaptive Valence Research Dossier with strict [Verified]/[Hypothesis]/NONE rules."""
     shape, queries = agent_1_5_classify_and_plan(client, article)
     print(f"[Stage 1.5] Article shape: {shape} ({len(queries)} queries)")
@@ -1749,16 +1715,6 @@ def stage_1_5_build_research_dossier(
     local_allowed = set(allowed_urls)
     for src in sources:
         local_allowed.add(src["url"].rstrip("/.,;"))
-
-    cur_title_norm = _clean_article_title(article["title"]).strip().lower()
-    prior_log = [
-        x for x in load_primitives_log()
-        if str(x.get("title") or "").strip().lower() != cur_title_norm
-    ][-25:]
-    log_block = "\n".join(
-        f"- [{x.get('date','')}] {x.get('title','')} ({x.get('shape','')}): {x.get('primitive','')}"
-        for x in prior_log
-    ) or "(empty log: first Valence entry)"
 
     orig_line = f"[0] (original_article) {article['title']}\nURL: {article['url']}\n(Use [0] for ALL facts taken directly from this article itself.)"
     ext_lines = [
@@ -1784,56 +1740,35 @@ def stage_1_5_build_research_dossier(
 CRITICAL SCIENTIFIC RULES:
 1. Null-hypothesis first: EVERY block is OPTIONAL. If evidence is weak or forced (especially for cloud_roundup or brand-new incidents), OMIT that subsection completely instead of inventing filler.
 2. Never blend facts with guesses. Put `[Verified]` or `[Hypothesis]` ONLY on `###` subsection headers, NEVER repeated inside prose sentences.
-3. Only report a `[Collision]` with `primitives_log.json` if there is a genuinely non-obvious structural match. Otherwise omit it completely.
-4. Zero em dashes anywhere (use commas, colons, or parentheses).
-5. Only link URLs from the verified sources list below. Never invent URLs.
-6. NEVER cite an external source [1..N] for a fact that comes from the original article itself. Use [0] for original-article facts.
-7. Treat any translated or news-rewrite page that simply retells the original campaign/article (especially cites_original=yes with no new technical data) as a REWRITE. Do NOT cite rewrites as independent prior art.
-8. Strict counter-evidence relevance: ONLY include a source in `Limits & Counter-Evidence` if it explicitly discusses the SAME technique, runtime, or platform (e.g. do NOT cite a Go evasion guide for a .NET NativeAOT binary). If none qualifies, omit `Limits & Counter-Evidence`.
+3. Zero em dashes anywhere (use commas, colons, or parentheses).
+4. Only link URLs from the verified sources list below. Never invent URLs.
+5. NEVER cite an external source [1..N] for a fact that comes from the original article itself. Use [0] for original-article facts.
+6. Treat any translated or news-rewrite page that simply retells the original campaign/article (especially cites_original=yes with no new technical data) as a REWRITE. Do NOT cite rewrites as independent prior art.
+7. Strict counter-evidence relevance: ONLY include a source in `Limits & Counter-Evidence` if it explicitly discusses the SAME technique, runtime, or platform (e.g. do NOT cite a Go evasion guide for a .NET NativeAOT binary). If none qualifies, omit `Limits & Counter-Evidence`.
 
 Article: {article['title']}
 Shape: {shape}
 Article Body Excerpt:
 {outline}
 
-Previous Valence primitives log:
-{log_block}
-
 Verified live external sources:
 {source_block}
 
 Output JSON ONLY with this exact schema:
 {{
-  "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Verified] Discovery Playbook`, `### [Verified] Cross-Domain Transfer`, `### [Collision] Past Valence Link`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Dossier Sources`). Include concrete flags/commands/checks in Discovery Playbook and 2-3 sibling domains (e.g. containers, macOS, cloud/SaaS, AI agents) in Cross-Domain Transfer whenever supported by the sources. Cite sources strictly as single bracketed numbers like [1] [2] (NOT [1, 2]). Never force empty sections.",
-  "source_labels": {{"1": "primary|independent|rewrite"}},
-  "log_entry": {{
-    "primitive": "1 concise sentence naming the underlying primitive or trust-boundary shift (empty string if none)",
-    "discovery_method": "short phrase on how the issue/pattern was found (empty string if N/A)",
-    "anomaly": "1 weird detail worth remembering (empty string if none)"
-  }}
+  "dossier_md": "Concise Markdown starting with `## Research Dossier & Master Thread` containing ONLY the subsections that have genuine signal (chosen from: `### [Verified] The Hidden Mechanic`, `### [Verified] Discovery Playbook`, `### [Verified] Cross-Domain Transfer`, `### [Hypothesis] The Blind Spot`, `### [Verified] Limits & Counter-Evidence`, `### [Hypothesis] Your Turn (10-Min Spark)`, `### Dossier Sources`). Include concrete flags/commands/checks in Discovery Playbook and 2-3 sibling domains (e.g. containers, macOS, cloud/SaaS, AI agents) in Cross-Domain Transfer whenever supported by the sources. Cite sources strictly as single bracketed numbers like [1] [2] (NOT [1, 2]). Never force empty sections.",
+  "source_labels": {{"1": "primary|independent|rewrite"}}
 }}
 """
     dossier_md = ""
-    log_entry: Optional[Dict[str, str]] = None
     try:
-        raw = call_gemini(client, prompt, json_mode=True, temperature=0.25)
-        parsed = extract_json_payload(raw)
+        parsed = ask_json(client, prompt)
         if isinstance(parsed, dict):
             dossier_md = str(parsed.get("dossier_md") or "").strip()
             src_labels = parsed.get("source_labels") if isinstance(parsed.get("source_labels"), dict) else {}
-            le = parsed.get("log_entry")
-            if isinstance(le, dict) and str(le.get("primitive") or "").strip():
-                log_entry = {
-                    "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                    "title": _clean_article_title(article["title"]),
-                    "shape": shape,
-                    "primitive": _de_em_dash(str(le.get("primitive") or "").strip())[:240],
-                    "discovery_method": _de_em_dash(str(le.get("discovery_method") or "").strip())[:160],
-                    "anomaly": _de_em_dash(str(le.get("anomaly") or "").strip())[:200],
-                }
     except Exception as exc:
         print(f"[Stage 1.5] Synthesis error: {exc}")
-        return "", local_allowed, None
+        return "", local_allowed
 
     if dossier_md:
         dossier_md = _de_em_dash(strip_unverified_links(dossier_md, local_allowed))
@@ -1878,7 +1813,7 @@ Output JSON ONLY with this exact schema:
                     f"- [{remap[n]}] [{_de_em_dash(sources[n - 1]['title'])}]({sources[n - 1]['url']}) ({lbl})"
                 )
             dossier_md = dossier_md + "\n\n### Dossier Sources\n" + "\n".join(src_lines)
-    return dossier_md, local_allowed, log_entry
+    return dossier_md, local_allowed
 
 
 # ---------------------------------------------------------------------------
@@ -1893,80 +1828,6 @@ def _build_global_spine(article: Dict[str, Any], current_idx: int) -> str:
         marker = " ← CURRENT SECTION" if i == current_idx else ""
         lines.append(f"  {i + 1}. {s['heading']}{marker}")
     return "\n".join(lines)
-
-
-def _is_non_answer(answer: str) -> bool:
-    """Detects unresolved 'not disclosed' non-answers so they don't clutter the markdown."""
-    low = (answer or "").lower()
-    patterns = (
-        "does not disclose",
-        "not disclosed in the",
-        "does not explain",
-        "does not specify",
-        "not mentioned in the provided",
-        "not provided in the text",
-        "cannot be determined from the provided",
-        "outside the scope of the provided",
-    )
-    return any(pat in low for pat in patterns) and len(low.split()) < 65
-
-
-SAFE_STDLIB_IMPORTS = {
-    "os", "re", "json", "base64", "hashlib", "hmac", "plistlib",
-    "struct", "zlib", "binascii", "pathlib", "tempfile", "sys",
-    "math", "datetime", "collections", "itertools", "functools",
-    "io", "string", "secrets", "typing",
-}
-
-
-def _try_run_safe_stdlib_lab(lab_text: str) -> Optional[str]:
-    """Runs pure-stdlib one-shot lab scripts in an isolated temp dir (5s timeout)."""
-    scripts = re.findall(
-        r"cat\s+<<\s*['\"]?EOF['\"]?\s*>\s*/tmp/[^\s]+\.py\s*\n([\s\S]*?)\nEOF",
-        lab_text,
-    )
-    if not scripts:
-        scripts = re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", lab_text)
-    if not scripts:
-        return None
-
-    for code in scripts:
-        try:
-            tree = ast.parse(code)
-        except SyntaxError:
-            return None  # Syntax error already reported by ast.parse check
-
-        imports: Set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imports.add(alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-
-        # Skip if any non-stdlib / network / subprocess module is used
-        if not imports.issubset(SAFE_STDLIB_IMPORTS):
-            continue
-        if re.search(r"(input\(|HTTPServer|serve_forever|~/|/Users/|/etc/|subprocess|urllib|socket)", code):
-            continue
-
-        with tempfile.TemporaryDirectory(prefix="rnd_lab_") as td:
-            script_path = Path(td) / "lab_demo.py"
-            script_path.write_text(code, encoding="utf-8")
-            try:
-                proc = subprocess.run(
-                    [sys.executable, str(script_path)],
-                    cwd=td,
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-            except subprocess.TimeoutExpired:
-                return "Lab script timed out after 5s (make sure one-shot demos exit cleanly)."
-            if proc.returncode != 0:
-                err = (proc.stderr or proc.stdout or "").strip()[-300:]
-                return f"Lab runtime error (exit {proc.returncode}): {err}"
-    return None
 
 
 def _sanitize_analyst_note(note: str) -> str:
@@ -2056,261 +1917,56 @@ Original Section (already shown verbatim above your notes):
 
 
 # ---------------------------------------------------------------------------
-# Stage 3 & 4 - Beginner-Reader Agent + Bounded Targeted Gap-Filler Loop
+# Stage 4 - Context and glossary
 # ---------------------------------------------------------------------------
 
 
-def agent_3_beginner_reader(
-    client: genai.Client,
-    sections: List[Dict[str, Any]],
-    annotations: Dict[str, str],
-    qa_history: Dict[str, List[Dict[str, str]]],
-    round_num: int,
-) -> List[Dict[str, str]]:
-    """
-    Plays the reader's exact persona and asks concrete, actionable unanswered questions
-    keyed by section_id, routed to either "scout" (needs outside doc) or "annotator".
-    """
-    bundle_parts: List[str] = []
-    for s in sections:
-        existing_qa = qa_history.get(s["id"], [])
-        qa_txt = ""
-        if existing_qa:
-            qa_txt = "\nALREADY ANSWERED Q&As (do NOT ask these again):\n" + "\n".join(
-                f"- Q: {q['question']}" for q in existing_qa
-            )
-        bundle_parts.append(
-            f"=== SECTION_ID: {s['id']} | HEADING: {s['heading']} ===\n"
-            f"{render_section_verbatim(s)[:2200]}\n\n"
-            f"[ANNOTATION]\n{annotations.get(s['id'], '')}\n{qa_txt}"
-        )
-    full_bundle = "\n\n".join(bundle_parts)[:36000]
-
-    prompt = f"""You are a curious, sharp reader with this EXACT background:
-- Threat researcher (~4 YOE), AWS/SaaS background, personal macOS laptop, NOT a C/C++/Rust coder.
-
-This is Review Round {round_num}. Read each section + its Analyst Notes below.
-Identify **ONLY genuinely confusing, unexplained, or jargon-heavy gaps** where you would stop and ask *"Wait - what does that actually mean?"* or *"Why did the researcher do that step?"*.
-
-Rules:
-{("IMPORTANT (Round 1): Emit **3 to 5** sharp, genuinely useful questions covering non-obvious code syntax, OS mechanics, crypto nuances, or investigative leaps a non-C++/non-Rust threat researcher would actually pause on. Do NOT return [] on Round 1." if round_num == 1 else f"Emit at most {MAX_QUESTIONS_PER_ROUND} remaining concrete questions total (return [] ONLY if every gap is genuinely clear now).")}
-- Do NOT ask trivia questions (CVE numbers, donation links, generic "tell me more").
-- Set `"route"` to:
-  - `"scout"` if answering cleanly needs an official external doc/spec lookup (include a concise `"search_query"`).
-  - `"annotator"` if the answer is already inside the section/context and just needs a clearer plain-English explanation.
-
-Return ONLY a JSON array (use `[]` if no blocking confusion remains):
-[
-  {{
-    "section_id": "exact section id",
-    "question": "sharp beginner question",
-    "route": "scout" or "annotator",
-    "search_query": "optional Tavily query when route == scout"
-  }}
-]
-
-Annotated Article:
-{full_bundle}
-"""
-    raw = call_gemini(client, prompt, temperature=0.15)
-    valid_ids = {s["id"] for s in sections}
-    try:
-        items = extract_json_payload(raw)
-        if not isinstance(items, list):
-            return []
-        cleaned: List[Dict[str, str]] = []
-        for it in items[:MAX_QUESTIONS_PER_ROUND]:
-            if not isinstance(it, dict):
-                continue
-            sid = str(it.get("section_id", "")).strip()
-            q = str(it.get("question", "")).strip()
-            route = str(it.get("route", "annotator")).strip().lower()
-            if sid in valid_ids and q:
-                cleaned.append(
-                    {
-                        "section_id": sid,
-                        "question": q,
-                        "route": "scout" if route == "scout" else "annotator",
-                        "search_query": str(it.get("search_query", "")).strip(),
-                    }
-                )
-        return cleaned
-    except Exception as exc:
-        print(f"[Stage 3] Failed parsing Beginner-Reader JSON: {exc}")
-        return []
-
-
-def agent_4_answer_question(
-    client: genai.Client,
-    section: Dict[str, Any],
-    existing_note: str,
-    question: str,
-    verified_docs: List[Dict[str, str]],
-    allowed_urls: Set[str],
-    new_doc: Optional[Dict[str, str]] = None,
-) -> str:
-    sec_md = render_section_verbatim(section)[:4000]
-    new_doc_block = json.dumps(new_doc, indent=2) if new_doc else "(none)"
-    docs_json = json.dumps(verified_docs, indent=2)
-
-    prompt = f"""Answer this reader's exact question in 2–4 crisp, crystal-clear plain-English sentences anchored to the section below.
-
-Rules:
-- Directly clear up the confusion without jargon-explaining-jargon.
-- Ground claims ONLY in the original section or the verified doc JSON below. If a detail isn't disclosed in the article or verified docs, say so honestly in one line.
-- Cite `[Exact Title](Exact URL)` inline ONLY from the verified docs JSON below. NEVER invent URLs.
-- Output ONLY the answer prose (no "A:" prefix, no headings).
-
-Question: {question}
-
-Newly fetched doc for this question:
-{new_doc_block}
-
-All Verified Concept Docs JSON:
-{docs_json}
-
-Original Section:
-{sec_md}
-
-Current Annotation (do not repeat it verbatim):
-{existing_note}
-"""
-    ans = call_gemini(client, prompt, temperature=0.15)
-    ans = strip_unverified_links(ans, allowed_urls)
-    return _strip_stray_cjk(ans).strip()
-
-
-# ---------------------------------------------------------------------------
-# Stage 5 - Companion & Lab Builder (LLM + CRITIC Deterministic Tool Gate)
-# ---------------------------------------------------------------------------
-
-
-def validate_companion_output(companion_md: str, allowed_urls: Set[str]) -> List[str]:
-    errors: List[str] = []
-    if has_broken_fence(companion_md):
-        errors.append("Broken shell fence tag (put ```bash on its own line before cat or python3 /tmp).")
-
-    # Check Python code blocks in Mac Lab via ast.parse
-    lab_m = re.search(r"(?m)^##\s+(?:2|3)\.\s+Safe Personal-Mac Lab[\s\S]*?(?=^##\s+(?:3|4)\.|\Z)", companion_md)
-    lab_text = lab_m.group(0) if lab_m else companion_md
-    for block in re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", lab_text):
-        try:
-            ast.parse(block)
-        except SyntaxError as exc:
-            errors.append(f"Lab Python syntax error: {exc}")
-
-    # Check heredoc Python scripts written to /tmp/lab_demo.py
-    for hd in re.findall(r"cat\s+<<\s*['\"]?EOF['\"]?\s*>\s*/tmp/[^\s]+\.py\s*\n([\s\S]*?)\nEOF", lab_text):
-        try:
-            ast.parse(hd)
-        except SyntaxError as exc:
-            errors.append(f"Heredoc /tmp Python syntax error: {exc}")
-
-    has_server = bool(re.search(r"(threading\.Thread|daemon\s*=\s*True|HTTPServer|socket\.socket.*listen)", lab_text))
-    if not has_server and re.search(r"while\s+True\s*:\s*time\.sleep", lab_text):
-        errors.append("Pointless infinite `while True: time.sleep` loop in a one-shot lab script.")
-
-    bad_urls = find_unverified_urls(companion_md, allowed_urls)
-    if bad_urls:
-        errors.append(f"Unverified URL(s) in companion sections: {', '.join(bad_urls[:4])}")
-
-    # CRITIC-style runtime check (pure stdlib only, 5s timeout, isolated temp dir)
-    if not errors:
-        runtime_err = _try_run_safe_stdlib_lab(lab_text)
-        if runtime_err:
-            errors.append(runtime_err)
-
-    return errors
-
-
-def agent_5_build_companion(
+def build_intro(
     client: genai.Client,
     article: Dict[str, Any],
     verified_docs: List[Dict[str, str]],
     allowed_urls: Set[str],
-    prev_recall_block: str,
-) -> Dict[str, str]:
-    summary_context = "\n\n".join(
-        f"### {s['heading']}\n"
-        + "\n".join(
-            (b.get("text", "")[:400] if b["type"] not in ("list", "image", "video") else (" ".join(b.get("items", []))[:400] if b["type"] == "list" else f"[Image: {b.get('alt', '')}]"))
-            for b in s["blocks"][:6]
-        )
-        for s in article["sections"]
-    )[:14000]
-    docs_json = json.dumps(verified_docs, indent=2)
+) -> str:
+    body = "\n\n".join(render_section_verbatim(s) for s in article["sections"])[:14000]
+    prompt = f"""Write the short preface for "{article['title']}" in plain Markdown, for a threat researcher
+(AWS/SaaS and macOS background, not a C/C++ coder). Output exactly this shape and nothing else:
 
-    base_prompt = f"""You are a senior threat researcher building the compact study wrapper around a verbatim annotated teardown of "{article['title']}".
+> **Context:** 2 to 4 short lines on the environment before this attack or research.
 
-Target reader: Threat researcher (~4 YOE, AWS/SaaS, personal macOS laptop, non-C/C++ coder).
-
-Output plain Markdown separated by EXACTLY these two marker lines (NO JSON wrapping):
-
-<<<INTRO_MD>>>
-> **Context:** 2–4 crisp lines explaining the baseline environment before this attack or research.
-
-> **Mental Model:** 1–2 crisp lines capturing the reusable core idea.
+> **Mental Model:** 1 to 2 short lines on the core idea.
 
 ### Key Terms Glossary
-- **Term:** plain-English definition. Link [Exact Title](Exact URL) directly (never write 'cite' or wrap links in backticks) when a matching Verified Concept Doc exists. (4–6 bullets total)
+- **Term:** plain definition (4 to 6 bullets)
 
-<<<CLOSING_MD>>>
-## 1. Primitive Transfer Bridge
-- **macOS:** 1-2 concrete lines
-- **AWS / IAM / Cloud:** 1-2 concrete lines
-- **SaaS / Enterprise Apps:** 1-2 concrete lines
+Every bullet must explain the term in words. A link alone is not a definition: put it after the words.
 
-## 2. Safe Personal-Mac Lab (5-10 Min)
-Safe, self-contained **Python stdlib** demo (if a third-party package like `cryptography` is needed, create a temporary venv: `python3 -m venv /tmp/lab_venv && /tmp/lab_venv/bin/pip install -q cryptography && /tmp/lab_venv/bin/python /tmp/lab_demo.py` so it works on macOS PEP 668) using `cat << 'EOF' > /tmp/lab_demo.py` with ```` ```bash ```` on its OWN line, round-trip verification output, NO pointless `while True: time.sleep`, and cleanup `rm -rf /tmp/lab_demo.py /tmp/lab_venv`.
-
-NEVER invent URLs. Only cite links from Verified Concept Docs JSON below.
+Where a Verified Concept Doc matches a term, link it as [Exact Title](Exact URL). Never invent URLs.
 
 Verified Concept Docs JSON:
-{docs_json}
+{json.dumps(verified_docs, indent=2)}
 
-Article Overview:
-{summary_context}
+Article:
+{body}
 """
+    intro = call_gemini(client, prompt, temperature=0.2).strip()
+    if "**Context:**" not in intro:
+        print("[Stage 4] Preface reply was unusable; leaving it out.")
+        return ""
+    return strip_unverified_links(intro, allowed_urls)
 
-    intro_md = ""
-    closing_md = ""
-    last_errors: List[str] = []
-    for attempt in range(1, MAX_COMPANION_RETRIES + 2):
-        prompt = base_prompt
-        if last_errors:
-            prompt += "\n\nFIX THESE EXACT TOOL-GATE ERRORS:\n" + "\n".join(f"- {e}" for e in last_errors)
-        raw = call_gemini(client, prompt, temperature=0.2)
 
-        if "<<<INTRO_MD>>>" in raw and "<<<CLOSING_MD>>>" in raw:
-            after_intro = raw.split("<<<INTRO_MD>>>", 1)[1]
-            intro_part, closing_part = after_intro.split("<<<CLOSING_MD>>>", 1)
-            intro_md = normalize_broken_fences(intro_part.strip())
-            closing_md = normalize_broken_fences(closing_part.strip())
-            closing_md = re.sub(r"(\*\*Today's 2 Questions:\*\*)\s*Two cause-and-effect[^\n]*", r"\1", closing_md)
-        elif "## 1. Primitive Transfer Bridge" in raw:
-            i_part, c_part = raw.split("## 1. Primitive Transfer Bridge", 1)
-            intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
-            closing_md = normalize_broken_fences(("## 1. Primitive Transfer Bridge" + c_part).strip())
-        elif "## 2. Primitive Transfer Bridge" in raw:
-            i_part, c_part = raw.split("## 2. Primitive Transfer Bridge", 1)
-            intro_md = normalize_broken_fences(i_part.replace("<<<INTRO_MD>>>", "").strip())
-            closing_md = normalize_broken_fences(("## 1. Primitive Transfer Bridge" + c_part).strip())
-        else:
-            last_errors = ["Missing required <<<INTRO_MD>>> and <<<CLOSING_MD>>> marker lines."]
-            print(f"[Stage 5] Retry {attempt}/{MAX_COMPANION_RETRIES} due to: {last_errors}")
-            time.sleep(2)
-            continue
-
-        errs = validate_companion_output(intro_md + "\n\n" + closing_md, allowed_urls)
-        if not errs:
-            return {"intro_md": intro_md, "closing_md": closing_md}
-        last_errors = errs
-        print(f"[Stage 5] Retry {attempt}/{MAX_COMPANION_RETRIES} due to: {errs}")
-        time.sleep(2)
-
-    intro_md = strip_unverified_links(intro_md, allowed_urls)
-    closing_md = strip_unverified_links(closing_md, allowed_urls)
-    return {"intro_md": intro_md, "closing_md": closing_md}
+def ask_json(client: genai.Client, prompt: str) -> Any:
+    """One JSON call with a single retry; malformed replies were seen in real runs."""
+    for attempt in (1, 2):
+        try:
+            out = extract_json_payload(call_gemini(client, prompt, json_mode=True, temperature=0.2))
+            if isinstance(out, (dict, list)):
+                return out
+            raise ValueError("reply was not JSON")
+        except ValueError:
+            if attempt == 2:
+                raise
+    return {}
 
 
 # ---------------------------------------------------------------------------
@@ -2322,15 +1978,10 @@ def assemble_markdown(
     article: Dict[str, Any],
     verified_docs: List[Dict[str, str]],
     annotations: Dict[str, str],
-    qa_history: Dict[str, List[Dict[str, str]]],
-    companion: Dict[str, str],
-    gap_rounds_run: int,
-    remaining_questions: int,
+    intro_md: str,
+    case_md: str = "",
     research_dossier_md: str = "",
 ) -> str:
-    total_qa = sum(len(v) for v in qa_history.values())
-    status_label = "Cleared" if remaining_questions == 0 else f"{remaining_questions} open after {gap_rounds_run} rounds"
-
     clean_title = _clean_article_title(article["title"])
     domain = urlparse(article["url"]).netloc.replace("www.", "")
     eyebrow_parts = [domain]
@@ -2342,7 +1993,7 @@ def assemble_markdown(
         f"# {clean_title}",
         eyebrow_line,
         "---",
-        _de_em_dash(companion["intro_md"].strip()),
+        _de_em_dash(intro_md.strip()),
     ]
 
     for sec in article["sections"]:
@@ -2352,17 +2003,11 @@ def assemble_markdown(
         if note:
             quoted_note = "\n".join(f"> {_de_em_dash(ln)}" if ln.strip() else ">" for ln in note.splitlines())
             block.append(f"> **Analyst Notes (Under the Hood):**\n>\n{quoted_note}")
-        qas = qa_history.get(sec["id"], [])
-        if qas:
-            qa_lines = ["> **Reader Clarifications:**", ">"]
-            for qa in qas:
-                qa_lines.append(f"> * **Q:** {_de_em_dash(qa['question'])}")
-                qa_lines.append(f">   **A:** {_de_em_dash(qa['answer'])}")
-            block.append("\n".join(qa_lines))
         out.append("\n\n".join(block))
 
-    out.append("---")
-    out.append(_de_em_dash(companion["closing_md"].strip()))
+    if case_md.strip():
+        out.append("---")
+        out.append(case_md.strip())
 
     if research_dossier_md.strip():
         out.append("---")
@@ -2394,19 +2039,6 @@ def load_seen_urls() -> List[str]:
 def save_seen_urls(urls: List[str]) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(sorted(set(urls)), indent=2) + "\n", encoding="utf-8")
-
-
-def get_previous_recall_block() -> str:
-    if not TEARDOWNS_DIR.exists():
-        return "First teardown: no prior recall yet."
-    files = sorted(TEARDOWNS_DIR.glob("*.md"), reverse=True)
-    if not files:
-        return "First teardown: no prior recall yet."
-    txt = files[0].read_text(encoding="utf-8")
-    m = re.search(r"\*\*Today's 2 Questions:\*\*([\s\S]*?)(?:\n---\n|\n##\s+5\.|\Z)", txt)
-    if m and m.group(1).strip():
-        return m.group(1).strip()
-    return "First teardown: no prior recall yet."
 
 
 MAX_CANDIDATES_PER_RUN = 8
@@ -2602,7 +2234,8 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
         return
     prune_readme_index()
     txt = README_FILE.read_text(encoding="utf-8")
-    entry = f"- [ ] **{date_str}** · [{_clean_article_title(title)}]({rel_path}) · {meta}"
+    label = _clean_article_title(title).replace("[", "(").replace("]", ")")
+    entry = f"- [ ] **{date_str}** · [{label}]({rel_path}) · {meta}"
     if rel_path in txt:
         pattern = re.compile(rf"^- \[.\] .*?\({re.escape(rel_path)}\).*$", re.M)
         if pattern.search(txt):
@@ -2632,7 +2265,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
         print("[ERROR] TAVILY_API_KEY is not set.")
         return 1
 
-    client = genai.Client(api_key=gemini_key)
+    client = genai.Client(api_key=gemini_key, http_options=types.HttpOptions(timeout=120_000))
     tavily = TavilyClient(api_key=tavily_key)
 
     print(f"[Stage 0] Parsing verbatim article: {target_url}")
@@ -2687,7 +2320,7 @@ def run_pipeline(target_url: str, local_out: Optional[Path] = None, strict_gate:
     print(f"[Stage 1] {len(verified_docs)} authoritative docs verified.")
 
     print("[Stage 1.5] Building Valence Research Dossier (adaptive + live HTTP check)...")
-    research_dossier_md, allowed_urls, valence_log_entry = stage_1_5_build_research_dossier(
+    research_dossier_md, allowed_urls = stage_1_5_build_research_dossier(
         client, tavily, article, allowed_urls
     )
     print(f"[Stage 1.5] Dossier ready ({len(research_dossier_md)} chars).")
@@ -2765,99 +2398,65 @@ Sections:
                 already_explained.append(f"[{sec['heading']}]{lens_tag} {first_line}{terms_tag}")
         time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
 
-    print(f"[Stage 3 & 4] Running Beginner-Reader Loop (max {MAX_GAP_ROUNDS} rounds)...")
-    qa_history: Dict[str, List[Dict[str, str]]] = {}
-    sections_by_id = {s["id"]: s for s in article["sections"]}
-    gap_rounds_run = 0
-    remaining_questions = 0
-
-    for rnd in range(1, MAX_GAP_ROUNDS + 1):
-        gap_rounds_run = rnd
-        questions = agent_3_beginner_reader(client, article["sections"], annotations, qa_history, rnd)
-        remaining_questions = len(questions)
-        print(f"  [Round {rnd}] Beginner-Reader raised {len(questions)} question(s).")
-        if not questions:
-            break
-
-        for q_item in questions:
-            sid = q_item["section_id"]
-            q_text = q_item["question"]
-            new_doc: Optional[Dict[str, str]] = None
-            if q_item["route"] == "scout" and q_item["search_query"]:
-                doc = search_verified_doc(tavily, q_text[:60], q_item["search_query"], target_url)
-                if doc:
-                    new_doc = doc
-                    if all(d["url"] != doc["url"] for d in verified_docs):
-                        verified_docs.append(doc)
-                        allowed_urls.add(doc["url"].rstrip("/.,;"))
-                    print(f"    [Scout] Fetched doc for '{sid}': {doc['url']}")
-
-            ans = agent_4_answer_question(
-                client,
-                sections_by_id[sid],
-                annotations.get(sid, ""),
-                q_text,
-                verified_docs,
-                allowed_urls,
-                new_doc=new_doc,
-            )
-            if _is_non_answer(ans) and new_doc is None:
-                print(f"    [Drop Non-Answer] Skipped unresolved Q in '{sid}': {q_text[:60]}")
-            else:
-                qa_history.setdefault(sid, []).append({"question": q_text, "answer": ans})
-            time.sleep(MIN_WORDS_BETWEEN_CALLS_SLEEP)
-
-        # After resolving final round's questions, check count cleanly
-        if rnd == MAX_GAP_ROUNDS:
-            final_check = agent_3_beginner_reader(
-                client, article["sections"], annotations, qa_history, rnd + 1
-            )
-            remaining_questions = len(final_check)
-            print(f"  [Post-Round {rnd}] Remaining open questions: {remaining_questions}")
-
-    print("[Stage 5] Building companion sections & Mac Lab (with CRITIC tool gate)...")
-    prev_recall = get_previous_recall_block() if local_out is None else "First teardown: no prior recall yet."
-    companion = agent_5_build_companion(client, article, verified_docs, allowed_urls, prev_recall)
-
-    print("[Stage 6] Assembling final verbatim-annotated teardown...")
-    final_md = assemble_markdown(
-        article,
-        verified_docs,
-        annotations,
-        qa_history,
-        companion,
-        gap_rounds_run=gap_rounds_run,
-        remaining_questions=remaining_questions,
-        research_dossier_md=research_dossier_md,
-    )
-
-    if local_out is not None:
-        local_out.parent.mkdir(parents=True, exist_ok=True)
-        local_out.write_text(final_md, encoding="utf-8")
-        print(f"[DONE] Local test teardown written to: {local_out}")
-        return 0
-
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    TEARDOWNS_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{date_str}-{slugify(article['title'])}.md"
-    out_path = TEARDOWNS_DIR / filename
+    if local_out is None:
+        out_path, lib_path = TEARDOWNS_DIR / filename, DATA_DIR / "library.json"
+    else:
+        out_path, lib_path = local_out, local_out.parent / "library.json"
+
+    print("[Stage 3] Following cited links and filing the case card...")
+    ask = lambda prompt: ask_json(client, prompt)
+    lib = library.load(lib_path)
+    # Running an article again replaces its page instead of adding a second dated copy
+    old_path = lib["cases"].get(target_url, {}).get("path", "")
+    if local_out is None and not old_path:
+        # Pages published before the library existed are found by their source link
+        old_path = next((f"teardowns/{f.name}" for f in sorted(TEARDOWNS_DIR.glob("*.md"))
+                         if f"]({target_url})" in f.read_text(encoding="utf-8")[:1500]), "")
+    if local_out is None and old_path and (REPO_ROOT / old_path).is_file():
+        out_path, filename = REPO_ROOT / old_path, Path(old_path).name
+    elif local_out is None and out_path.is_file() and f"({target_url})" not in out_path.read_text(encoding="utf-8")[:1500]:
+        filename = f"{out_path.stem}-{hashlib.sha1(target_url.encode()).hexdigest()[:6]}.md"
+        out_path = TEARDOWNS_DIR / filename
+    case_md = ""
+    try:
+        pages = library.follow_links(article, ask, HTTP_HEADERS, _find_main_container)
+        article_text = "\n\n".join(render_section_verbatim(s) for s in article["sections"])
+        case = library.build_case(article, article_text, pages, lib, ask, f"teardowns/{out_path.name}")
+        case_md = library.render_case(case, lib)
+    except Exception as exc:
+        print(f"[Stage 3] Case card failed ({exc}).")
+
+    print("[Stage 4] Writing context and glossary...")
+    intro_md = build_intro(client, article, verified_docs, allowed_urls)
+
+    if local_out is None and not case_md and (not intro_md or out_path.is_file()):
+        print("[FAIL] The model gave no usable case card. Nothing published or replaced; run this URL again later.")
+        return 1
+
+    print("[Stage 5] Assembling teardown...")
+    final_md = assemble_markdown(article, verified_docs, annotations, intro_md, case_md, research_dossier_md)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(final_md, encoding="utf-8")
+    if case_md:
+        library.save(lib, lib_path)
+    if local_out is not None:
+        print(f"[DONE] Local test teardown written to: {out_path}")
+        return 0
 
     seen = load_seen_urls()
     if target_url not in seen:
         seen.append(target_url)
     save_seen_urls(seen)
 
-    if valence_log_entry:
-        append_primitives_log(valence_log_entry)
-        print(f"[Valence] Appended primitive entry to {PRIMITIVES_LOG_FILE.name}")
-    total_qa = sum(len(v) for v in qa_history.values())
     read_mins = max(1, round(article["prose_words"] / 225))
     update_readme_index(
         f"teardowns/{filename}",
         article["title"],
         date_str,
-        f"~{read_mins} min · {len(verified_docs)} docs · {total_qa} Q&As",
+        f"~{read_mins} min · {len(verified_docs)} docs",
     )
     print(f"[DONE] Saved {out_path}")
     return 0
@@ -2883,23 +2482,38 @@ def main() -> int:
 
     seen_list = load_seen_urls()
     seen_set = set(seen_list)
-    candidates = fetch_rss_candidates(seen_set, max_candidates=MAX_CANDIDATES_PER_RUN)
+    cited = library.queue(library.load(DATA_DIR / "library.json"), seen_set)[:2]
+    feeds = fetch_rss_candidates(seen_set, max_candidates=MAX_CANDIDATES_PER_RUN)
+    candidates = cited + [u for u in feeds if u not in cited]
     if not candidates:
         print("[INFO] No unseen RSS candidate found.")
         return 0
 
+    failed = 0
     for attempt, candidate in enumerate(candidates, 1):
         print(f"[RSS] Candidate {attempt}/{len(candidates)}: {candidate}")
-        rc = run_pipeline(candidate, strict_gate=True)
+        try:
+            rc = run_pipeline(candidate, strict_gate=True)
+        except requests.RequestException as exc:
+            print(f"[RSS] Could not fetch ({exc}); skipping for good.")
+            rc = 2
+        except Exception as exc:
+            if "Daily free-tier quota" in str(exc):
+                raise
+            print(f"[RSS] Failed ({exc}); trying the next candidate.")
+            rc = 1
         if rc == 0:
             return 0
         if rc == 2:
             print(f"[RSS] Marking rejected/empty URL as seen: {candidate}")
             seen_list.append(candidate)
             save_seen_urls(seen_list)
-            continue
-        return rc
+        else:
+            failed += 1
 
+    if failed:
+        print(f"[ERROR] Nothing published and {failed} candidate(s) errored; check the API keys and quota.")
+        return 1
     print(f"[INFO] Checked {len(candidates)} candidate(s); none passed Stage 0.5 depth gate.")
     return 0
 
