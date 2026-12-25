@@ -1553,7 +1553,7 @@
           <span>·</span>
           <span>● read · ○ unread</span>
           <span>·</span>
-          <a href="#tree" id="toTree">Tree view</a>
+          <a href="#tree" id="toTree">Orbitals</a>
         </div>
       </div>
       ${allTags.length ? `<div class="filters">
@@ -1679,7 +1679,7 @@
     } else {
       app.innerHTML = `
         <div class="idx-hero">
-          <h1>Tree</h1>
+          <h1>Orbitals</h1>
           <p>${Object.keys(library.cases).length} articles, ${keys.length} ${kind === "moves" ? "ways of finding things" : "reasons things break"}.</p>
         </div>
         ${tabs}
@@ -1751,7 +1751,7 @@
         .filter(x => x.c.url !== current.url).map(x => [x.c.url, x.c])).values()];
       return others.length
         ? `<div><strong>Déjà Vu:</strong> ${escapeHtml(prim.name)}. Also in ${others.map(c => caseLink(c)).join(", ")}</div>`
-        : `<div><strong>New in your tree:</strong> ${escapeHtml(prim.name)}</div>`;
+        : `<div><strong>New orbital:</strong> ${escapeHtml(prim.name)}</div>`;
     }).join("");
     if (!lines) return;
     box.innerHTML = lines;
