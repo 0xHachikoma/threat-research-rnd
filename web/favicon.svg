@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <style>
+    .v-ink { stroke: #18181b; }
+    .v-acc { stroke: #b45309; }
+    @media (prefers-color-scheme: dark) {
+      .v-ink { stroke: #f4f4f5; }
+      .v-acc { stroke: #e09f3e; }
+    }
+    @keyframes v-bk { 0%,45% { opacity: 1; } 55%,90% { opacity: .2; } 100% { opacity: 1; } }
+    .v-bk { animation: v-bk 2.1s cubic-bezier(.4,0,.2,1) infinite; }
+    @media (prefers-reduced-motion: reduce) { .v-bk { animation: none; } }
+  </style>
+  <path class="v-ink" d="M5.2 6.8L10.8 12L5.2 17.2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <line class="v-acc v-bk" x1="13" y1="16.4" x2="19" y2="16.4" stroke-width="2.2" stroke-linecap="round"/>
+  <circle class="v-ink" cx="17.2" cy="8.2" r="2" stroke-width="1.5" opacity="0.6"/>
+</svg>

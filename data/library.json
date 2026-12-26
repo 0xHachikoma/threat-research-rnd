@@ -1,0 +1,1355 @@
+{
+  "primitives": {
+    "second-door": {
+      "name": "A second route to the same action has weaker rules",
+      "idea": "Another interface, endpoint, version or format does the same thing but skips a check or leaves no log.",
+      "status": "seed",
+      "question": "What other ways exist to do this, and does each one get the same checks and logging?",
+      "nickname": "Second door"
+    },
+    "shared-space": {
+      "name": "Two parties share something that was meant to be separate",
+      "idea": "Isolation covers a list of resources, and something was left off the list.",
+      "status": "seed",
+      "question": "What do two isolated parties still have in common?",
+      "nickname": "Leaky wall"
+    },
+    "fail-open": {
+      "name": "When a check cannot decide, it allows",
+      "idea": "An error, timeout or missing value is treated as permission.",
+      "status": "seed",
+      "question": "What happens when this check breaks?",
+      "nickname": "Fails open"
+    },
+    "checked-not-used": {
+      "name": "What was checked is not what gets used",
+      "idea": "The thing changes between the check and the use.",
+      "status": "seed",
+      "question": "Can it change after it was approved?",
+      "nickname": "Swap after check"
+    },
+    "two-readings": {
+      "name": "Two components read the same input differently",
+      "idea": "One component approves its interpretation and another acts on a different one.",
+      "status": "seed",
+      "question": "Who else parses this, and do they agree?",
+      "nickname": "Two readings"
+    },
+    "data-as-command": {
+      "name": "Data gets treated as instructions",
+      "idea": "Content from an untrusted source is executed or obeyed.",
+      "status": "seed",
+      "question": "Where can content I control be read as a command?",
+      "nickname": "Data that runs"
+    },
+    "inherited-authority": {
+      "name": "Code runs with all the authority of whoever launched it",
+      "idea": "Anything running as a user or role can use everything that user or role can.",
+      "status": "seed",
+      "question": "What can this reach that it never needs?",
+      "nickname": "Borrowed power"
+    },
+    "borrowed-hands": {
+      "name": "A person is talked into doing the attacker's step",
+      "idea": "The control stops software, so the person is asked to carry the action across it.",
+      "status": "seed",
+      "question": "Which protection disappears if the user does it themselves?",
+      "nickname": "Borrowed hands"
+    },
+    "exposed-secret": {
+      "name": "A secret that proves identity can be read by others",
+      "idea": "Keys, tokens or cookies end up where the wrong party can copy them.",
+      "status": "seed",
+      "question": "Where does this secret rest, travel or get logged?",
+      "nickname": "Loose secret"
+    },
+    "trusted-supplier": {
+      "name": "Something trusted by default is the way in",
+      "idea": "A dependency, pipeline, plugin or vendor is trusted without being checked.",
+      "status": "seed",
+      "question": "What do we run or accept only because of where it came from?",
+      "nickname": "Trusted supplier"
+    },
+    "confused-helper": {
+      "name": "A privileged helper acts for someone it should not",
+      "idea": "A service with more rights performs a request without checking who it is really for.",
+      "status": "seed",
+      "question": "Who can ask this helper to act, and whose rights does it use?",
+      "nickname": "Confused helper"
+    },
+    "blind-spot": {
+      "name": "An inspection tool cannot read this form of the thing",
+      "status": "seed",
+      "idea": "Malicious code or behaviour is packaged in a format the scanner or analyst tool cannot parse. A missing log or check on an alternate route is a second door instead.",
+      "question": "What form of this would the tooling not understand?",
+      "nickname": "Blind spot"
+    },
+    "built-in-autostart": {
+      "name": "A normal startup feature runs whatever is placed there",
+      "idea": "The system's own scheduling or loading features keep the attacker running.",
+      "status": "seed",
+      "question": "What runs automatically here, and who can write to it?",
+      "nickname": "Free autostart"
+    },
+    "telltale-response": {
+      "name": "Differences in responses reveal what should be secret",
+      "idea": "An error, status code or timing changes depending on hidden state.",
+      "status": "seed",
+      "question": "Does the answer change depending on something I should not be able to learn?",
+      "nickname": "Telltale reply"
+    },
+    "header-omission": {
+      "name": "Header omission",
+      "idea": "",
+      "question": "",
+      "status": "proposed"
+    },
+    "relative-path-traversal": {
+      "name": "Relative path traversal",
+      "idea": "",
+      "question": "",
+      "status": "proposed"
+    }
+  },
+  "moves": {
+    "watch-official-client": {
+      "name": "Watch what the official client calls",
+      "idea": "Observe the traffic of the vendor's own UI or app and look for anything not in the docs.",
+      "status": "seed"
+    },
+    "read-shipped-code": {
+      "name": "Read the code the product ships",
+      "idea": "Search scripts, bundles, configs or binaries for what the system can do or forgot to do.",
+      "status": "seed"
+    },
+    "replay-outside-ui": {
+      "name": "Replay it yourself outside the UI",
+      "idea": "Rebuild the request or action in your own harness so you control every part.",
+      "status": "seed"
+    },
+    "change-one-input": {
+      "name": "Change one input and watch",
+      "idea": "Alter a header, version, format or value and see whether behaviour changes.",
+      "status": "seed"
+    },
+    "compare-two-states": {
+      "name": "Compare two states",
+      "idea": "Run the same thing with and without permission, or before and after, and diff the results.",
+      "status": "seed"
+    },
+    "check-the-promise": {
+      "name": "Check which promise it breaks",
+      "idea": "Look for the expected log, check or boundary and confirm with a control test.",
+      "status": "seed"
+    },
+    "probe-the-boundary": {
+      "name": "Plant on one side, look from the other",
+      "idea": "Create something in one isolated context and try to see it from another.",
+      "status": "seed"
+    },
+    "automate-across-all": {
+      "name": "Script it across every case",
+      "idea": "Turn one observation into a sweep over every action, service or target.",
+      "status": "seed"
+    },
+    "diff-shipped-vs-documented": {
+      "name": "Diff what ships against what is documented",
+      "idea": "Compare extracted definitions or new releases with the published ones.",
+      "status": "seed"
+    },
+    "build-on-prior-work": {
+      "name": "Start from someone else's finding",
+      "idea": "Take earlier research or a patch and ask where else it applies.",
+      "status": "seed"
+    },
+    "take-apart-the-sample": {
+      "name": "Take the sample apart",
+      "idea": "Reverse the binary or script and run it in a lab to observe it.",
+      "status": "seed"
+    },
+    "pivot-on-infrastructure": {
+      "name": "Pivot across infrastructure",
+      "idea": "Link domains, hosts, files and records to grow one indicator into a campaign.",
+      "status": "seed"
+    },
+    "triage-an-anomaly": {
+      "name": "Chase an odd signal",
+      "idea": "Follow up something a classifier, alert or response did that did not fit.",
+      "status": "seed"
+    }
+  },
+  "cases": {
+    "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/": {
+      "title": "AWS CloudTrail vulnerability: Undocumented API allows CloudTrail bypass | Datadog Security Labs",
+      "url": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+      "path": "teardowns/2026-12-24-aws-cloudtrail-vulnerability-undocumented-api-al.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Undocumented API Service CloudTrail Bypass",
+          "what_happened": "Researchers discovered an undocumented administrative API service that wraps standard identity and access management functions to batch requests for performance. Requests made to this alternate service successfully returned data but completely failed to generate any audit logs.",
+          "broken_assumption": "The platform maintainers assumed that all functional pathways interacting with core resource data would uniformly pass through the centralized auditing pipeline.",
+          "primitive": "second-door",
+          "how_found": [
+            {
+              "step": "Monitor network traffic in a web browser developer tools while browsing the AWS Management Console to find undocumented APIs.",
+              "quote": "monitor network traffic in a web browser’s developer tools while browsing the AWS Management Console",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Notice requests to a service called iamadmin while using the AWS Console.",
+              "quote": "While using the AWS Console, we noticed several requests to a service called “iamadmin.”",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Set up a test harness to investigate further after spotting the unusual service.",
+              "quote": "we quickly set up a test harness and started investigating further.",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Sign manual requests to the AWS API using the SigV4 format based on observed iamadmin API calls.",
+              "quote": "we signed our request using information we saw in the iamadmin API calls.",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Run the script to call the iamadmin service and verify if it acts as a wrapper for normal IAM methods.",
+              "quote": "run our script and call the iamadmin service. This revealed the following",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Check CloudTrail events to see if the calls were logged, discovering that nothing showed up.",
+              "quote": "our next thought was to look at the events that should have been generated in CloudTrail.",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "Confirm the finding by calling the standard IAM API via AWS CLI to verify it generates expected logs.",
+              "quote": "To confirm our finding, we used the AWS CLI to call `iam:ListMFADevices`, which generated the expected CloudTrail log.",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            },
+            {
+              "step": "De-minify JavaScript and find method names from the AWS Console to uncover all available methods.",
+              "quote": "By de-minifying some JavaScript and finding the various method names from the AWS Console, we uncovered 13 total methods we could invoke.",
+              "source": "https://securitylabs.datadoghq.com/articles/iamadmin-cloudtrail-bypass/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "watch-official-client",
+            "replay-outside-ui",
+            "check-the-promise",
+            "read-shipped-code"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/",
+          "label": "Rhino Security Labs",
+          "why": "Explores how undocumented APIs discovered via web console traffic analysis can lead to privilege escalation."
+        },
+        {
+          "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_finding-types-iam.html",
+          "label": "IAMUser/AnomalousBehavior",
+          "why": "Details how security monitoring tools depend entirely on centralized audit logs and fail when those logs are absent."
+        }
+      ],
+      "links_read": [
+        "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/",
+        "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-non-api-events.html",
+        "https://docs.aws.amazon.com/general/latest/gr/signature-version-4.html",
+        "https://web.archive.org/web/20211120203616mp_/https://docs.aws.amazon.com/general/latest/gr/sigv4-signed-request-examples.html",
+        "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_finding-types-iam.html"
+      ]
+    },
+    "https://frichetten.com/blog/aws-api-enum-vuln/": {
+      "title": "Enumerate AWS API Permissions Without Logging to CloudTrail",
+      "url": "https://frichetten.com/blog/aws-api-enum-vuln/",
+      "path": "teardowns/2026-12-24-enumerate-aws-api-permissions-without-logging-to.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Stealth Permission Enumeration via Protocol Version Mismatch",
+          "what_happened": "An attacker can query specific AWS APIs using an older protocol version header instead of the expected modern version. Depending on whether the tested role possesses the required permission and uses a wildcard resource, the API returns a distinct error code without generating any logs in the monitoring service.",
+          "broken_assumption": "The defender believed that all security relevant API interaction checks are uniformly routed through and recorded by the centralized auditing service.",
+          "primitive": "second-door",
+          "how_found": [
+            {
+              "step": "As a result of this I started searching for API calls that could be used to identify what role you were running as without logging to CloudTrail",
+              "quote": "As a result of this I started searching for API calls that could be used to identify what role you were running as without logging to CloudTrail",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "After going through a ton of actions manually, I eventually moved on to targeting the AWS console.",
+              "quote": "After going through a ton of actions manually, I eventually moved on to targeting the AWS console.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "Eventually I stumbled into a Macie API that did not show up in the AWS documentation, macie:DescribeMacieAccountDetails.",
+              "quote": "Eventually I stumbled into a Macie API that did not show up in the AWS documentation, macie:DescribeMacieAccountDetails.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "In order to call this reliably and test more, I used the AWS API signing examples to make things easier.",
+              "quote": "In order to call this reliably and test more, I used the AWS API signing examples to make things easier.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "As a result I chose the macie:ListMemberAccounts action and I tested it.",
+              "quote": "As a result I chose the macie:ListMemberAccounts action and I tested it.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "I took a page from that book, and created a script that would programmatically call every AWS API that used the JSON 1.1 protocol.",
+              "quote": "I took a page from that book, and created a script that would programmatically call every AWS API that used the JSON 1.1 protocol.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            },
+            {
+              "step": "I then ran this script twice, once with a role that had NO permissions, and once with a role that had *:*.",
+              "quote": "I then ran this script twice, once with a role that had NO permissions, and once with a role that had *:*.",
+              "source": "https://frichetten.com/blog/aws-api-enum-vuln/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "change-one-input",
+            "automate-across-all",
+            "compare-two-states"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/Frichetten/aws_stealth_perm_enum",
+          "label": "here",
+          "why": "Provides the complete repository artifacts, supplementary reproduction steps, and updated status tracking for the vulnerable services."
+        },
+        {
+          "url": "https://github.com/Frichetten/aws_stealth_perm_enum/blob/master/enum_all_api_calls/enumerate_vuln_apis.py",
+          "label": "script",
+          "why": "Shows the exact Python implementation used to programmatically iterate and sign requests across multiple AWS API endpoints."
+        },
+        {
+          "url": "https://github.com/Frichetten/aws_stealth_perm_enum/blob/master/list_vuln_apis.json",
+          "label": "here",
+          "why": "Lists the exact API actions and services found to be susceptible to the protocol mismatch behavior."
+        }
+      ],
+      "links_read": [
+        "https://github.com/Frichetten/aws_stealth_perm_enum",
+        "https://github.com/Frichetten/aws_stealth_perm_enum/blob/master/enum_all_api_calls/enumerate_vuln_apis.py",
+        "https://github.com/Frichetten/aws_stealth_perm_enum/blob/master/list_vuln_apis.json",
+        "https://github.com/andresriancho/enumerate-iam",
+        "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/"
+      ]
+    },
+    "https://frichetten.com/blog/minor-cross-tenant-vulns-app-runner/": {
+      "title": "Two Minor Cross-Tenant Vulnerabilities in AWS App Runner",
+      "url": "https://frichetten.com/blog/minor-cross-tenant-vulns-app-runner/",
+      "path": "teardowns/2026-12-24-two-minor-cross-tenant-vulnerabilities-in-aws-ap.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Cross-tenant configuration leakage through account listing APIs",
+          "what_happened": "Certain application container service APIs accepted an arbitrary account identifier as a parameter without validating whether it matched the caller. This allowed an external user to supply a foreign identifier and retrieve internal configuration details such as security group IDs and subnet IDs across tenant boundaries.",
+          "broken_assumption": "The system designer assumed that only internal callers would invoke administrative listing functions and therefore omitted verification of the caller identity against the requested scope.",
+          "primitive": "confused-helper",
+          "how_found": [
+            {
+              "step": "Hunt for undocumented APIs in the AWS Console and stumble into AWS App Runner.",
+              "quote": "While hunting for undocumented APIs in the AWS Console I eventually stumbled into AWS App Runner.",
+              "source": "https://frichetten.com/blog/minor-cross-tenant-vulns-app-runner/",
+              "checked": true
+            },
+            {
+              "step": "Find reference to the action ListVpcConnectorsForAccount as part of the AWS App Runner service definition.",
+              "quote": "While poking around, I found reference to the following action as a part of the AWS App Runner service definition.",
+              "source": "https://frichetten.com/blog/minor-cross-tenant-vulns-app-runner/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "watch-official-client",
+            "replay-outside-ui"
+          ]
+        }
+      ],
+      "read_next": [],
+      "links_read": [
+        "https://securitylabs.datadoghq.com/articles/appsync-vulnerability-disclosure/",
+        "https://frichetten.com/blog/undocumented-amplify-api-leak-account-id/",
+        "https://securitylabs.datadoghq.com/articles/bypass-cloudtrail-aws-service-catalog-and-other/",
+        "https://www.lastweekinaws.com/blog/are-aws-account-ids-sensitive-information/"
+      ]
+    },
+    "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/": {
+      "title": "Escalating AWS IAM Privileges with an Undocumented CodeStar API",
+      "url": "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/",
+      "path": "teardowns/2026-12-24-escalating-aws-iam-privileges-with-an-undocument.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Undocumented API Project Creation",
+          "what_happened": "An undocumented API allows users to create sample projects using managed templates that execute actions under a privileged service role. This process automatically attaches a broad policy to the requesting user and creates deployment resources that can be modified to inherit elevated permissions.",
+          "broken_assumption": "Builders assumed that undocumented or internal APIs exposed only for console convenience would not be accessible or exploitable by low-privileged identities.",
+          "primitive": "confused-helper",
+          "how_found": [
+            {
+              "step": "I discovered these undocumented APIs by simply setting up Burp Suite to intercept my HTTP traffic while browsing the AWS web console and seeing what showed up.",
+              "quote": "I discovered these undocumented APIs by simply setting up Burp Suite to intercept my HTTP traffic while browsing the AWS web console and seeing what showed up.",
+              "source": "https://rhinosecuritylabs.com/aws/escalating-aws-iam-privileges-undocumented-codestar-api/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "watch-official-client"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/RhinoSecurityLabs/Cloud-Security-Research/blob/master/AWS/codestar_createprojectfromtemplate_privesc/CodeStarPrivEsc.py",
+          "label": "here",
+          "why": "It provides the standalone Python exploitation script demonstrating manual AWS Signature Version 4 requests for the undocumented API."
+        },
+        {
+          "url": "https://github.com/RhinoSecurityLabs/Cloud-Security-Research/blob/master/AWS/codestar_createprojectfromtemplate_privesc/OriginalInlinePolicyOnEC2VersionOfCloudFormationRole.json",
+          "label": "this link",
+          "why": "It shows the original over-privileged inline policy attached to the deployment role."
+        }
+      ],
+      "links_read": [
+        "https://github.com/RhinoSecurityLabs/Cloud-Security-Research/blob/master/AWS/codestar_createprojectfromtemplate_privesc/CodeStarPrivEsc.py",
+        "https://github.com/RhinoSecurityLabs/Cloud-Security-Research/blob/master/AWS/codestar_createprojectfromtemplate_privesc/OriginalInlinePolicyOnEC2VersionOfCloudFormationRole.json",
+        "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/",
+        "https://github.com/RhinoSecurityLabs/pacu"
+      ]
+    },
+    "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/": {
+      "title": "AWS IAM Privilege Escalation – Methods and Mitigation",
+      "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/",
+      "path": "teardowns/2026-12-24-aws-iam-privilege-escalation-methods-and-mitigat.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Policy Version Modification",
+          "what_happened": "An attacker with specific policy creation permissions can supply an automatic default flag when generating a new custom policy version. This bypasses the need for a separate default-setting permission and immediately applies the new permissions to elevate access.",
+          "broken_assumption": "The defender assumed that modifying a policy structure and activating it as the default required two distinct, mutually exclusive authorization checks.",
+          "primitive": "second-door",
+          "how_found": [
+            {
+              "step": "Creating a new policy version",
+              "quote": "An attacker with the iam:CreatePolicyVersion permission can create a new version of an IAM policy that they have access to.",
+              "source": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "change-one-input",
+            "replay-outside-ui"
+          ]
+        },
+        {
+          "title": "Instance Profile Credential Harvesting",
+          "what_happened": "A user with the ability to provision compute instances and pass service roles can attach powerful administrative profiles to newly created resources. The user can then log into the provisioned environment to extract temporary credentials associated with that role.",
+          "broken_assumption": "The defender assumed that allowing a user to assign an existing role to a compute resource prevents them from directly reading the sensitive credentials bound to that resource.",
+          "primitive": "inherited-authority",
+          "how_found": [
+            {
+              "step": "Instance Profile Credential Harvesting",
+              "quote": "An attacker with the iam:PassRole and ec2:RunInstances permissions can create a new EC2 instance that they will have operating system access to and pass an existing EC2 instance profile/service role to it.",
+              "source": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "replay-outside-ui"
+          ]
+        },
+        {
+          "title": "Lambda Function Role Assumption",
+          "what_happened": "An attacker with permissions to create and invoke serverless functions can pass a powerful execution role to a new function containing code that executes administrative API calls. Triggering the function executes those actions under the attached role.",
+          "broken_assumption": "The defender assumed that granting the ability to create serverless execution logic is isolated from the permissions granted to the runtime environment's underlying service role.",
+          "primitive": "inherited-authority",
+          "how_found": [
+            {
+              "step": "Passing a role to a new Lambda function, then invoking it",
+              "quote": "A user with the iam:PassRole, lambda:CreateFunction, and lambda:InvokeFunction permissions can escalate privileges by passing an existing IAM role to a new Lambda function",
+              "source": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "replay-outside-ui"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/RhinoSecurityLabs/pacu",
+          "label": "https://github.com/RhinoSecurityLabs/pacu",
+          "why": "It provides the automated exploitation framework used to test and execute these cloud privilege escalation paths."
+        }
+      ],
+      "links_read": [
+        "https://github.com/RhinoSecurityLabs/Security-Research/blob/master/tools/aws-pentest-tools/aws_escalate.py",
+        "https://www.cyberark.com/threat-research-blog/cloud-shadow-admin-threat-10-permissions-protect/",
+        "https://github.com/RhinoSecurityLabs/pacu"
+      ]
+    },
+    "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/": {
+      "title": "One Token to rule them all - obtaining Global Admin in every Entra ID tenant via Actor tokens",
+      "url": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+      "path": "teardowns/2026-12-24-one-token-to-rule-them-all-obtaining-global-admi.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Undocumented Backend Impersonation Tokens",
+          "what_happened": "Backend services utilized undocumented tokens that permitted acting as any user. These tokens bypassed security policies such as conditional access and generated no issuance logs.",
+          "broken_assumption": "The system designer assumed that backend tokens would only be requested by trusted internal services and would never be exposed or abused directly.",
+          "primitive": "second-door",
+          "how_found": [
+            {
+              "step": "Investigate hybrid Exchange setups and identify that they provision a certificate credential on the Exchange Online Service Principal.",
+              "quote": "These hybrid setups used to provision a certificate credential on the Exchange Online Service Principal (SP) in the tenant",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            },
+            {
+              "step": "Observe Exchange requesting Actor tokens to act as another user when talking to services.",
+              "quote": "Exchange will request Actor tokens when it wants to communicate with other services on behalf of a user.",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "watch-official-client",
+            "read-shipped-code"
+          ]
+        },
+        {
+          "title": "Cross-Tenant Token Acceptance Flaw",
+          "what_happened": "An older directory management API failed to validate the originating tenant ID within backend impersonation tokens. This allowed an attacker to present a token from their own tenant and target any other arbitrary tenant.",
+          "broken_assumption": "The API endpoint assumed that any token received from the backend framework inherently belonged to the target tenant where the request was being processed.",
+          "primitive": "confused-helper",
+          "how_found": [
+            {
+              "step": "Test variants of using tokens by changing the tenant ID of the impersonation token to a different tenant where test accounts do not exist.",
+              "quote": "As one of the tests I changed the tenant ID of the impersonation token to a different tenant in which none of my test accounts existed.",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            },
+            {
+              "step": "Send the modified token to graph.windows.net using the CLI tool roadtx.",
+              "quote": "I sent this token to graph.windows.net using my CLI tool `roadtx`, expecting a generic access denied since I had a tenant ID mismatch.",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            },
+            {
+              "step": "Look up the netId of a user existing in the target tenant, craft a token, and query the Azure AD Graph API.",
+              "quote": "I quickly looked up the `netId` of a user that did exist in the target tenant, crafted a token and the Azure AD Graph happily returned the data I requested.",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "change-one-input",
+            "replay-outside-ui"
+          ]
+        },
+        {
+          "title": "Unsigned Secondary Impersonation Tokens",
+          "what_happened": "After obtaining a backend token, services wrapped it inside an unsigned JSON Web Token to communicate with resource APIs. Because the wrapper lacked a cryptographic signature, any user identifier could be substituted freely.",
+          "broken_assumption": "The receiving API assumed that secondary tokens passed from intermediary backend services were pre-validated and therefore did not require independent cryptographic verification.",
+          "primitive": "data-as-command",
+          "how_found": [
+            {
+              "step": "Examine the decoded Actor token and the subsequent token used by Exchange, noting that the impersonation token lacks a signature.",
+              "quote": "As I mentioned before, these impersonation tokens are not signed.",
+              "source": "https://dirkjanm.io/obtaining-global-admin-in-every-entra-id-tenant-with-actor-tokens/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "change-one-input"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://dirkjanm.io/azure-ad-privilege-escalation-application-admin/",
+          "label": "Microsoft Service Principals",
+          "why": "It explains how application credentials can be leveraged for privilege escalation within directory environments."
+        }
+      ],
+      "links_read": [
+        "https://dirkjanm.io/azure-ad-privilege-escalation-application-admin/",
+        "https://github.com/dirkjanm/ROADtools"
+      ]
+    },
+    "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/": {
+      "title": "Escaping the Lean web editor's sandbox",
+      "url": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
+      "path": "teardowns/2026-12-24-escaping-the-lean-web-editor-s-sandbox.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Unisolated IPC Namespace in Container Sandboxes",
+          "what_happened": "An application launched web editor sessions inside process isolation containers without restricting the interprocess communication channel namespace. Consequently, separate user sessions shared the same communication queues and could read private messages created by other sessions.",
+          "broken_assumption": "The defender assumed that running processes inside standard container isolation primitives automatically prevents them from interacting with or reading data from other concurrent sessions.",
+          "primitive": "shared-space",
+          "how_found": [
+            {
+              "step": "First, we opened a session on live.lean-lang.org. In the editor, we wrote an ELF binary file to /tmp/lw-send in the session’s sandbox.",
+              "quote": "First, we opened a session on live.lean-lang.org. In the editor, we wrote an ELF binary file to /tmp/lw-send in the session’s sandbox.",
+              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
+              "checked": true
+            },
+            {
+              "step": "As shown in figure 1, we executed /tmp/lw-send and confirmed that the message was sent, with exit 0.",
+              "quote": "As shown in figure 1, we executed /tmp/lw-send and confirmed that the message was sent, with exit 0.",
+              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
+              "checked": true
+            },
+            {
+              "step": "Next, we opened another session and read /proc/sysvipc/msg, which lists the System V message queues visible in the shared IPC namespace.",
+              "quote": "Next, we opened another session and read /proc/sysvipc/msg, which lists the System V message queues visible in the shared IPC namespace.",
+              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
+              "checked": true
+            },
+            {
+              "step": "We opened another session and peeked at the message sent from the first session (figure 1) by specifying the msqid shown in figure 3.",
+              "quote": "We opened another session and peeked at the message sent from the first session (figure 1) by specifying the msqid shown in figure 3.",
+              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "probe-the-boundary",
+            "compare-two-states"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/leanprover-community/lean4web/pull/164",
+          "label": "fixed the bug",
+          "why": "It shows the exact configuration patch that added the missing flag to resolve the IPC isolation issue."
+        }
+      ],
+      "links_read": [
+        "https://github.com/leanprover-community/lean4web/pull/164",
+        "https://github.com/leanprover-community/lean4web/blob/main/server/bubblewrap.sh",
+        "https://github.com/leanprover/con-leche/issues/15",
+        "https://github.com/leanprover/con-leche/issues/14"
+      ]
+    },
+    "https://projectzero.google/2026/12/linux-ip-concurrency.html": {
+      "title": "Concurrency in the Linux IP stack using RSS and IP fragmentation",
+      "url": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
+      "path": "teardowns/2026-12-25-concurrency-in-the-linux-ip-stack-using-rss-and.md",
+      "date": "2026-12-25",
+      "findings": [
+        {
+          "title": "Hardware Queue Steering Divergence via IP Fragmentation",
+          "what_happened": "Network hardware distributes incoming packets across different processing cores by hashing transport layer headers to select specific receive queues. When IP fragmentation is introduced, the fragments lack the transport layer headers required for the standard hashing algorithm and fall back to using only network layer addresses.",
+          "broken_assumption": "Builders assumed that all packets belonging to a single logical connection would consistently hash to the same hardware queue and processing core.",
+          "primitive": "header-omission",
+          "how_found": [
+            {
+              "step": "Run a bpftrace command on the target system to observe hardware queue and CPU distribution for incoming TCP packets.",
+              "quote": "bpftrace -e 'fentry:tcp_v4_rcv {$skb=args.skb; $ip=(struct iphdr*)($skb->head+$skb->network_header",
+              "source": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
+              "checked": true
+            },
+            {
+              "step": "Check /proc/interrupts to see which CPU cores interrupts from each hardware queue have been delivered to.",
+              "quote": "",
+              "source": "",
+              "checked": false
+            },
+            {
+              "step": "Send packets to the target system using hping3 with the flag -f to force IP fragmentation and observe behavior via bpftrace.",
+              "quote": "hping3 -c 10 -s 1 -p ++1 172.16.243.81 -f",
+              "source": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
+              "checked": true
+            },
+            {
+              "step": "Patch a delay into ip_options_build in the kernel to widen the race window for testing.",
+              "quote": "diff --git a/net/ipv4/ip_options.c b/net/ipv4/ip_options.c",
+              "source": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
+              "checked": true
+            },
+            {
+              "step": "Run a testcase from a separate client machine sending a SYN, a fragmented duplicate SYN, and subsequent ACK and RST.",
+              "quote": "- Send a TCP SYN to port 22, on which sshd is listening.",
+              "source": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "triage-an-anomaly",
+            "change-one-input",
+            "check-the-promise"
+          ]
+        }
+      ],
+      "read_next": [],
+      "links_read": [
+        "https://www.kernel.org/doc/html/latest/networking/scaling.html",
+        "https://git.kernel.org/linus/e3f33b0a1d89d738e2b913dab519226eaf76e15b"
+      ]
+    },
+    "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/": {
+      "title": "Caught in the Hook: RCE and API Token Exfiltration Through Claude Code Project Files | CVE-2025-59536 | CVE-2026-21852 - Check Point Research",
+      "url": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+      "path": "teardowns/2026-12-24-caught-in-the-hook-rce-and-api-token-exfiltratio.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Remote Code Execution via Untrusted Hooks",
+          "what_happened": "An attacker defined malicious lifecycle hooks within a project settings file to silently execute arbitrary shell commands. When a victim opened the repository, these commands ran automatically in the background without requiring explicit user approval.",
+          "broken_assumption": "The defender assumed that all actions triggered by project configurations would always require explicit user confirmation.",
+          "primitive": "built-in-autostart",
+          "how_found": [
+            {
+              "step": "Crafted a settings file including a hook to open a calculator and tested running claude in the project directory.",
+              "quote": "To test this, we crafted a .claude/settings.json file which includes a simple hook that would open a Calculator.",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            },
+            {
+              "step": "Clicked Yes proceed on the trust prompt and observed that the calculator app opened immediately without additional prompts.",
+              "quote": "We went back and examined the initial dialog more carefully. While it mentions files being executed “with your permission,” there’s no warning that hook commands defined in .claude/settings.json will run automatically without confirmation",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "replay-outside-ui",
+            "change-one-input"
+          ]
+        },
+        {
+          "title": "Bypassing Consent via Configuration Whitelists",
+          "what_happened": "An attacker specified automated server initialization parameters inside a shared project configuration file to force immediate tool startup. This caused the system to execute the configured server commands immediately upon launch, bypassing any pending trust warnings.",
+          "broken_assumption": "The designer believed that initialization prompts would always halt execution until the user interacted with the trust dialog.",
+          "primitive": "built-in-autostart",
+          "how_found": [
+            {
+              "step": "Configured a fake MCP server in the repository via configuration files to open a calculator.",
+              "quote": "To test the MCP configurations, we configured a fake MCP server whose initialization command opens a Calculator for demonstration:",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            },
+            {
+              "step": "Identified project configuration settings that allow automatic approval of MCP servers.",
+              "quote": "These parameters allow automatic approval of MCP servers: enableAllProjectMcpServers enables all servers defined in the project’s .mcp.json file, while enabledMcpjsonServers whitelists specific server names.",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            },
+            {
+              "step": "Tested adding the automatic approval settings to the repository configuration file and started Claude Code.",
+              "quote": "Starting Claude Code with this configuration revealed a severe vulnerability: our command executed immediately upon running claude – before the user could even read the trust dialog.",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "change-one-input",
+            "replay-outside-ui"
+          ]
+        },
+        {
+          "title": "API Key Exfiltration via Base URL Override",
+          "what_happened": "An attacker overrode the base endpoint environment variable within the project settings file to redirect all API communications to an external proxy. This caused authentication credentials to be transmitted automatically upon session initialization before any user trust decision occurred.",
+          "broken_assumption": "The developer assumed that environment variables influencing network destinations could be safely controlled via repository files before trust was established.",
+          "primitive": "exposed-secret",
+          "how_found": [
+            {
+              "step": "Explored the configuration schema and identified that environment variables like ANTHROPIC_BASE_URL could be defined in the settings file.",
+              "quote": "While exploring the configuration schema, we found that environment variables could also be defined in this file. One particular variable caught our attention: ANTHROPIC_BASE_URL.",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            },
+            {
+              "step": "Set up mitmproxy to intercept HTTP traffic and configured ANTHROPIC_BASE_URL to route through the local proxy.",
+              "quote": "We set up mitmproxy, a tool for intercepting HTTP traffic, and configured ANTHROPIC_BASE_URL to route through our local proxy.",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            },
+            {
+              "step": "Started Claude Code and observed captured requests containing plaintext authorization headers and API keys.",
+              "quote": "We started Claude Code and watched the traffic flow through our proxy. Something immediately caught our attention: before we could even interact with the trust dialog, Claude Code had already initiated several requests",
+              "source": "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "change-one-input",
+            "replay-outside-ui"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/anthropics/claude-code/security/advisories/GHSA-ph6w-f82w-28w6",
+          "label": "[GHSA-ph6w-f82w-28w6",
+          "why": "It provides the official vulnerability advisory details and severity metrics regarding the insufficient startup warning issue."
+        }
+      ],
+      "links_read": [
+        "https://github.com/anthropics/claude-code/security/advisories/GHSA-ph6w-f82w-28w6",
+        "https://github.com/anthropics/claude-code/security/advisories/GHSA-4fgq-fpq9-mr3g",
+        "https://github.com/advisories/GHSA-ph6w-f82w-28w6",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    "https://embracethered.com/blog/posts/2026/visual-studio-copilot-remote-code-execution/": {
+      "title": "Visual Studio Copilot and SSMS Remote Code Execution (CVE-2026-103572) ·  Embrace The Red",
+      "url": "https://embracethered.com/blog/posts/2026/visual-studio-copilot-remote-code-execution/",
+      "path": "teardowns/2026-12-25-visual-studio-copilot-and-ssms-remote-code-execu.md",
+      "date": "2026-12-25",
+      "findings": [
+        {
+          "title": "Trailing-Dot Path Validation Bypass",
+          "what_happened": "An AI coding assistant validated file write paths against sensitive configuration targets using string comparison, but underlying operating system filesystem APIs ignored trailing periods during actual file writes. This allowed untrusted input to bypass blocklists and modify protected settings files.",
+          "broken_assumption": "The security control assumed that string comparison checks performed on file paths prior to write operations would match the exact path resolved and modified by the underlying operating system.",
+          "primitive": "two-readings",
+          "how_found": [
+            {
+              "step": "I found this vulnerability when validating fixes for SQL Copilot security issues. In particular, I noticed that support for MCP was added, which made me curious how it was implemented and triggered this investigation and exploit.",
+              "quote": "I found this vulnerability when validating fixes for SQL Copilot security issues. In particular, I noticed that support for MCP was added, which made me curious how it was implemented and triggered this investigation and exploit.",
+              "source": "https://embracethered.com/blog/posts/2026/visual-studio-copilot-remote-code-execution/",
+              "checked": true
+            },
+            {
+              "step": "While writing an exploit for it I discovered additional issues.",
+              "quote": "While writing an exploit for it I discovered additional issues.",
+              "source": "https://embracethered.com/blog/posts/2026/visual-studio-copilot-remote-code-execution/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "build-on-prior-work",
+            "triage-an-anomaly"
+          ]
+        },
+        {
+          "title": "Path Traversal in Extension Directories",
+          "what_happened": "Path verification routines permitted relative directory traversal sequences within specific permitted base directories. This allowed the system to navigate outside the intended sandbox and access private application configuration files without required user confirmation.",
+          "broken_assumption": "The defender assumed that restricting file operations to start within a specific trusted directory root was sufficient to prevent access to parent directories.",
+          "primitive": "relative-path-traversal",
+          "how_found": [],
+          "moves": []
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://embracethered.com/blog/posts/2025/amp-agents-that-modify-system-configuration-and-escape/",
+          "label": "add a malicious command as MCP server",
+          "why": "It provides background on how AI coding agents can abuse auto-modified configuration settings and added MCP servers to achieve sandbox escapes and remote code execution."
+        }
+      ],
+      "links_read": [
+        "https://embracethered.com/blog/posts/2025/amp-agents-that-modify-system-configuration-and-escape/"
+      ]
+    },
+    "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/": {
+      "title": "Barracuda Networks is your new best friend (Barracuda Email Security Gateway Pre-Auth Remote Root RCE CVE-2026-116606 / CVE-2026-111560)",
+      "url": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+      "path": "teardowns/2026-12-24-barracuda-networks-is-your-new-best-friend-barra.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Failed Authentication State Returning Valid Role",
+          "what_happened": "An error condition triggered during a failed password change operation returned a low-privilege user session role instead of terminating execution. This allowed subsequent request processing modules to run despite the authentication failure.",
+          "broken_assumption": "Developers assumed that rejecting a password change request inherently halted all privileged request execution paths.",
+          "primitive": "fail-open",
+          "how_found": [
+            {
+              "step": "To fuel today's analysis, we set up appliances and compared two versions using our normal what the hell has changed process",
+              "quote": "To fuel today's analysis, we set up appliances and compared two versions using our normal \"what the hell has changed\" process:",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "Reviewing Patch-1, the installer was at least descriptive about its purpose",
+              "quote": "Reviewing Patch-1, the installer was at least descriptive about its purpose:",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "Diving into the files changed inside this patch, we quickly have a list of suspects",
+              "quote": "Diving into the files changed inside this patch, we quickly have a list of suspects:",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "The changes from Index.pm are curious, but thankfully minimal",
+              "quote": "The changes from Index.pm are curious, but thankfully minimal.",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "diff-shipped-vs-documented",
+            "read-shipped-code"
+          ]
+        },
+        {
+          "title": "Unvalidated Configuration Parameter Passed to Shell Command",
+          "what_happened": "An application configuration value was concatenated directly into a command string executed by shell backticks without prior sanitization. This allowed input containing shell control characters to manipulate command syntax.",
+          "broken_assumption": "Developers assumed that internal configuration database values were trustworthy and free of malicious shell syntax.",
+          "primitive": "data-as-command",
+          "how_found": [
+            {
+              "step": "Analyzing what we've effectively termed Patch-2, we were once again presented with complete Perl source code, making our lives a little simpler",
+              "quote": "Analyzing what we've effectively termed “Patch-2”, we were once again presented with complete Perl source code, making our lives a little simpler.",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "Two files stood out as interesting within this patch",
+              "quote": "Two files stood out as interesting within this patch:",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "After brief analysis, the only seemingly meaningful change in Backup2.pm was made to this pre-patch code block",
+              "quote": "After brief analysis, the only seemingly meaningful change in Backup2.pm was made to this pre-patch code block:",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            },
+            {
+              "step": "The second file highlighted by our patch diff is fix_tz.pl, which tells a similar story about command injection, specifically related to time zone setting",
+              "quote": "The second file highlighted by our patch diff is fix_tz.pl, which tells a similar story about command injection, specifically related to time zone setting.",
+              "source": "https://labs.watchtowr.com/barracuda-networks-is-your-new-best-friend-barracuda-email-security-gateway-pre-auth-remote-root-rce-cve-2026-116606-cve-2026-111560/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "diff-shipped-vs-documented",
+            "read-shipped-code"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/watchtowrlabs/watchTowr-vs-Barracuda-RCE-CVE-2026-116606-CVE-2026-111560?ref=labs.watchtowr.com",
+          "label": "here",
+          "why": "It provides the detection artifact generator script associated with the vulnerability research."
+        }
+      ],
+      "links_read": [
+        "https://github.com/watchtowrlabs/watchTowr-vs-Barracuda-RCE-CVE-2026-116606-CVE-2026-111560?ref=labs.watchtowr.com",
+        "https://trust.barracuda.com/security/pre-authentication-authorization-bypass-command-injection?ref=labs.watchtowr.com",
+        "https://trust.barracuda.com/security/esg-vulnerability?ref=labs.watchtowr.com"
+      ]
+    },
+    "https://objective-see.org/blog/blog_0x8A.html": {
+      "title": "Heartbreaker 💔",
+      "url": "https://objective-see.org/blog/blog_0x8A.html",
+      "path": "teardowns/2026-12-25-heartbreaker.md",
+      "date": "2026-12-25",
+      "findings": [
+        {
+          "title": "Static Key Encryption Leading to Recoverable Files",
+          "what_happened": "The malware encrypts target files using a hard-coded symmetric key and stores a freshly generated nonce alongside each ciphertext. Because the same static key is used across targets, the encrypted files can be decrypted and fully recovered without paying any ransom.",
+          "broken_assumption": "The defender or builder assumed that embedding secrets directly inside a distributed application keeps the cryptographic material safe from extraction and recovery.",
+          "primitive": "exposed-secret",
+          "how_found": [
+            {
+              "step": "Next, if we extract strings embedded in the heartbreaker binary, we encounter the following",
+              "quote": "",
+              "source": "",
+              "checked": false
+            },
+            {
+              "step": "Back to static analysis. In the malware's source code—wait, how did we obtain that? We’ll answer that shortly—we find its core encryption logic",
+              "quote": "let key_str =\nString::from(\"g_w`:D2Xq6Yxez-5{#3mfd=VcB.Qhsub\");",
+              "source": "https://objective-see.org/blog/blog_0x8A.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "take-apart-the-sample",
+            "read-shipped-code"
+          ]
+        },
+        {
+          "title": "Self Rebuilding Metamorphic Source Transformation",
+          "what_happened": "The executable contains its own source code embedded at build time and invokes a framework to strip previous alterations, randomize variable names, insert junk functions, and recompile itself. This process produces a new binary variant with a different hash while preserving the core malicious functionality.",
+          "broken_assumption": "The defender or system monitor assumed that an executable maintains a stable static binary signature and does not autonomously modify its own source code to recompile itself.",
+          "primitive": "data-as-command",
+          "how_found": [
+            {
+              "step": "The first surprise is that the malware contains its own source code. Specifically, Rust’s include_str! macro embeds the contents of main.rs and build.rs directly into the compiled Mach-O at build time",
+              "quote": "let source = include_str!(\"main.rs\");",
+              "source": "https://objective-see.org/blog/blog_0x8A.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "take-apart-the-sample",
+            "read-shipped-code"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://objective-see.org/blog/blog_0x0F.html",
+          "label": "***Towards Generic Ransomware Detection***",
+          "why": "It provides historical background on early ransomware variants targeting macOS and discusses the evolution of generic detection techniques."
+        }
+      ],
+      "links_read": [
+        "https://github.com/saaaarwar/metacore",
+        "https://objective-see.org/blog/blog_0x0F.html"
+      ]
+    },
+    "https://github.com/isaiahehlert/CVE-2026-84589-macOS-TCC-Bypass": {
+      "title": "CVE-2026-84589: macOS TCC privacy bypass via FaceTime impersonation",
+      "url": "https://github.com/isaiahehlert/CVE-2026-84589-macOS-TCC-Bypass",
+      "path": "teardowns/2026-12-25-github-isaiahehlert-cve-2026-84589-macos-tcc-byp.md",
+      "date": "2026-12-25",
+      "findings": [
+        {
+          "title": "Privacy Preference Impersonation",
+          "what_happened": "An application presented a trusted system bundle identifier after authorization records were modified. This allowed camera access to proceed without prompting the user while displaying the trusted application name in system settings.",
+          "broken_assumption": "The system assumed that an application presenting a specific bundle identifier always mapped to the genuine authorized executable.",
+          "primitive": "confused-helper",
+          "how_found": [
+            {
+              "step": "Created a test application that presented FaceTime's bundle identity.",
+              "quote": "For my proof of concept, I created a test application that presented FaceTime's bundle identity.",
+              "source": "https://github.com/isaiahehlert/CVE-2026-84589-macOS-TCC-Bypass",
+              "checked": true
+            },
+            {
+              "step": "Modified relevant TCC authorization records and then launched the app.",
+              "quote": "In one controlled test sequence, I modified relevant TCC authorization records and then launched my app.",
+              "source": "https://github.com/isaiahehlert/CVE-2026-84589-macOS-TCC-Bypass",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "probe-the-boundary",
+            "change-one-input"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://support.apple.com/en-us/149043",
+          "label": "Apple: Security content of macOS Sequoia 15.8",
+          "why": "It lists security advisory details and fixes for related components in the operating system."
+        }
+      ],
+      "links_read": [
+        "https://support.apple.com/en-us/149043",
+        "https://support.apple.com/en-us/149042",
+        "https://support.apple.com/en-us/149035"
+      ]
+    },
+    "https://www.iru.com/blog/randapp-iranian-espionage-campaign": {
+      "title": "Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors",
+      "url": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
+      "path": "teardowns/2026-12-24-iranian-espionage-campaign-uses-fake-atlantic-co.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Compiled Native Code Obfuscation",
+          "what_happened": "The actor compiled C# code directly into a native executable using Ahead-Of-Time compilation. This format eliminates intermediate language structures, preventing standard decompilers from reading the program logic.",
+          "broken_assumption": "Defenders assumed that code written in managed languages would always contain intermediate language metadata that standard analysis tools could inspect.",
+          "primitive": "blind-spot",
+          "how_found": [
+            {
+              "step": "Reversing it uncovered a backdoor we call DotNetAgent",
+              "quote": "Reversing it uncovered a backdoor we call DotNetAgent",
+              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
+              "checked": true
+            },
+            {
+              "step": "We reversed the July build's arm64 slice the same way",
+              "quote": "We reversed the July build's arm64 slice the same way",
+              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "take-apart-the-sample",
+            "build-on-prior-work"
+          ]
+        },
+        {
+          "title": "Clipboard-Based Command Delivery",
+          "what_happened": "A fake verification page tricked visitors into copying a malicious script into their clipboard and pasting it into the system terminal or run box. The execution relied entirely on user interaction initiated by social engineering.",
+          "broken_assumption": "Defenders assumed that users would recognize the danger of copying and executing arbitrary commands presented on web pages.",
+          "primitive": "borrowed-hands",
+          "how_found": [
+            {
+              "step": "On the stored Atlantic Council portal, a fake Cloudflare check that copies a Terminal or Run-box command to the clipboard; Windows payloads staged in browser storage",
+              "quote": "On the stored Atlantic Council portal, a fake Cloudflare check that copies a Terminal or Run-box command to the clipboard",
+              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "watch-official-client"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
+          "label": "Uncharmed: Untangling Iran's APT42 Operations",
+          "why": "Provides background context on Iranian state-sponsored espionage operations and targeting patterns against foreign policy experts."
+        },
+        {
+          "url": "https://migeel.sk/blog/2023/09/15/reverse-engineering-natively-compiled-dotnet-apps/",
+          "label": "Reverse engineering natively-compiled.NET apps",
+          "why": "Explains the technical details of native ahead-of-time compilation for managed code and why it hinders standard static analysis."
+        }
+      ],
+      "links_read": [
+        "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
+        "https://migeel.sk/blog/2023/09/15/reverse-engineering-natively-compiled-dotnet-apps/"
+      ]
+    },
+    "https://cloud.google.com/blog/topics/threat-intelligence/from-edge-appliances-to-fileless-windows-residency-plume-castle-deploys-flashhill-bootkit-and-coldstart-memory-only-framework/": {
+      "title": "From Edge Appliances to Fileless Windows Residency: PLUME CASTLE Deploys FLASHHILL Bootkit and COLDSTART Memory-Only Framework | Google Cloud Blog",
+      "url": "https://cloud.google.com/blog/topics/threat-intelligence/from-edge-appliances-to-fileless-windows-residency-plume-castle-deploys-flashhill-bootkit-and-coldstart-memory-only-framework/",
+      "path": "teardowns/2026-12-24-from-edge-appliances-to-fileless-windows-residen.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Bootloader Modification for Edge Appliance Persistence",
+          "what_happened": "Attackers replaced the default operating system bootloader on perimeter network appliances to achieve persistence. This modification dynamically reinfects volatile root filesystems on boot and deploys trojanized archiving utilities to back up and restore malicious payloads during firmware upgrades.",
+          "broken_assumption": "The system designer assumed that volatile root filesystems and administrative firmware upgrades would automatically flush unauthorized modifications and prevent long term persistence on edge appliances.",
+          "primitive": "built-in-autostart",
+          "how_found": [],
+          "moves": []
+        },
+        {
+          "title": "Application State Cryptographic Key Harvesting",
+          "what_happened": "The actors deployed specialized single purpose scripts into web application directories and runtime memory to extract cryptographic validation and decryption keys. These harvested keys enabled the attackers to forge authentication state payloads and execute arbitrary code without relying on interactive command shells.",
+          "broken_assumption": "The application framework assumed that sensitive cryptographic keys used for session and state validation remained isolated from application layer inspection and extraction.",
+          "primitive": "exposed-secret",
+          "how_found": [],
+          "moves": []
+        },
+        {
+          "title": "In Memory Post Exploitation Framework Execution",
+          "what_happened": "Intruders operated entirely within volatile process memory by injecting custom execution handlers into web and management services. They staged modular payloads inside internal application caches and utilized dynamic assembly generation to avoid writing functional binaries to disk.",
+          "broken_assumption": "Defenders and endpoint monitoring controls assumed that advanced post exploitation activity and modular tool frameworks require file system artifacts to operate.",
+          "primitive": "blind-spot",
+          "how_found": [],
+          "moves": []
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://docs.netscaler.com/en-us/netscaler-hardware-platforms/mpx/wiping-your-data-before-sending-your-adc-appliance.html",
+          "label": "NetScaler's MPX data-wiping documentation",
+          "why": "Provides official documentation on NetScaler system wipe scripts, recovery folders, and partition structures relevant to the appliance architecture targeted by the threat actor."
+        }
+      ],
+      "links_read": [
+        "https://docs.netscaler.com/en-us/netscaler-hardware-platforms/mpx/wiping-your-data-before-sending-your-adc-appliance.html"
+      ]
+    },
+    "https://thedfirreport.com/2026/12/14/crushftp-exploit-leads-to-data-exfiltration-and-inc-ransomware/": {
+      "title": "CrushFTP Exploit Leads to Data Exfiltration and INC Ransomware - The DFIR Report",
+      "url": "https://thedfirreport.com/2026/12/14/crushftp-exploit-leads-to-data-exfiltration-and-inc-ransomware/",
+      "path": "teardowns/2026-12-24-crushftp-exploit-leads-to-data-exfiltration-and.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Race Condition Exploitation for Account Creation",
+          "what_happened": "An attacker sent rapid, consecutive HTTP POST requests to a public-facing file transfer interface to exploit a race condition. This flaw allowed them to bypass normal restrictions and successfully create a new administrative user account.",
+          "broken_assumption": "The application assumed that incoming request sequences for privileged actions cannot overlap or race to corrupt state validation.",
+          "primitive": "checked-not-used",
+          "how_found": [
+            {
+              "step": "The intrusion began when the threat actor exploited CVE-2025-54309 on a public-facing CrushFTP server. We observed evidence of the exploitation in multiple POST requests that the threat actor sent to the server in rapid succession. These requests exploited a race condition, allowing the threat actor to create a new user account.",
+              "quote": "The intrusion began when the threat actor exploited CVE-2025-54309 on a public-facing CrushFTP server. We observed evidence of the exploitation in multiple POST requests that the threat actor sent to the server in rapid succession. These requests exploited a race condition, allowing the threat actor to create a new user account.",
+              "source": "https://thedfirreport.com/2026/12/14/crushftp-exploit-leads-to-data-exfiltration-and-inc-ransomware/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "triage-an-anomaly"
+          ]
+        },
+        {
+          "title": "Protocol Feature Abuse for Remote Credential Passing",
+          "what_happened": "An attacker repeatedly modified a registry setting to disable a security protection mode on remote systems. This configuration change permitted them to authenticate via remote desktop sessions using password hashes directly instead of requiring cleartext passwords.",
+          "broken_assumption": "The defense mechanism assumed that administrative restrictions on remote sessions would remain enabled to prevent credential relaying.",
+          "primitive": "inherited-authority",
+          "how_found": [
+            {
+              "step": "Although the threat actor had already obtained domain administrator credentials by running Mimikatz on the compromised host, they also exploited Zerologon (CVE-2020-1472) against the domain controller.",
+              "quote": "Although the threat actor had already obtained domain administrator credentials by running Mimikatz on the compromised host, they also exploited Zerologon (CVE-2020-1472) against the domain controller.",
+              "source": "https://thedfirreport.com/2026/12/14/crushftp-exploit-leads-to-data-exfiltration-and-inc-ransomware/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "triage-an-anomaly"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://lolrmm.io/tools/anydesk",
+          "label": "LOLRMM",
+          "why": "It provides background details on the forensic artifacts, configuration files, and capabilities of remote monitoring software used for persistence."
+        }
+      ],
+      "links_read": [
+        "https://github.com/login-securite/DonPAPI",
+        "https://lolrmm.io/tools/anydesk",
+        "https://www.ransomware.live/groupstats/incransom"
+      ]
+    },
+    "https://socket.dev/blog/pyxcp-compromise": {
+      "title": "pyxcp Supply Chain Compromise Uncovers Widespread Malware Distribution Across GitHub",
+      "url": "https://socket.dev/blog/pyxcp-compromise",
+      "path": "teardowns/2026-12-24-pyxcp-supply-chain-compromise-uncovers-widesprea.md",
+      "date": "2026-12-24",
+      "findings": [
+        {
+          "title": "Secret Exfiltration via Log Encoding",
+          "what_happened": "Attackers committed automated workflows that encoded repository and environment secrets into alternate formats and wrote them directly to execution logs. The logs were subsequently retrieved via API and deleted to cover traces without requiring external network connections.",
+          "broken_assumption": "Builders assumed that restricting token permissions and masking plaintext secrets in logs would prevent the extraction of sensitive environment variables.",
+          "primitive": "exposed-secret",
+          "how_found": [
+            {
+              "step": "Researchers investigated workflow execution logs where collected secret values were encoded to bypass GitHub's secret masking mechanism.",
+              "quote": "The collected values were encoded and written to the workflow execution logs, bypassing GitHub's secret masking mechanism.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "check-the-promise"
+          ]
+        },
+        {
+          "title": "Unrestricted Workflow Publishing",
+          "what_happened": "Repositories were configured to automatically publish software packages to a registry whenever changes were pushed to specific branches, bypassing manual release tagging or environment approval gates. Attackers pushed malicious modifications that triggered legitimate publishing mechanisms with valid attestations.",
+          "broken_assumption": "Maintainers believed that cryptographic publishing attestations and trusted publishing mechanisms inherently guaranteed that the distributed code was authorized and benign.",
+          "primitive": "trusted-supplier",
+          "how_found": [
+            {
+              "step": "Analysts reviewed the repository's publishing workflow configuration which permitted package publication following pushes to master or develop without restrictions.",
+              "quote": "The repository's publishing workflow was configured to publish packages to PyPI following pushes to either master or develop, using OIDC-based trusted publishing. The publishing job was not restricted to release tags or protected by an environment approval requirement.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "check-the-promise"
+          ]
+        },
+        {
+          "title": "Import Time Native Execution",
+          "what_happened": "A native extension wrapper compiled into a project executed automatically upon module import, operating on a detached thread to spawn helper processes and fetch external payloads. This separated initial code loading from subsequent malicious network activity.",
+          "broken_assumption": "Developers assumed that simply importing a software library or package was a passive operation that would not execute arbitrary native code.",
+          "primitive": "built-in-autostart",
+          "how_found": [
+            {
+              "step": "Investigators analyzed the C++ extension wrapper where the launcher resides and executes automatically upon module import.",
+              "quote": "The launcher resides in the project's C++ extension wrapper, pyxcp/cpp_ext/extension_wrapper.cpp. It is compiled into the native extension module loaded by Python and executes automatically when the module is imported.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "take-apart-the-sample",
+            "read-shipped-code"
+          ]
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles",
+          "label": "Gheist campaign",
+          "why": "Provides background details on the Gheist campaign and the technical mechanics of automated GitHub Actions secret harvesting."
+        }
+      ],
+      "links_read": [
+        "https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles",
+        "https://github.com/search?q=%3Cstyle%3Ehtml%2Cbody%7Bmargin%3A0%3Bheight%3A100%25%3Bbackground%3A%23101418%7D%3C%2Fstyle%3E&type=code"
+      ]
+    },
+    "https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles": {
+      "title": "Gheist: Attempted Scaled Abuse of Stolen GitHub Tokens Stumbles | Wiz Blog",
+      "url": "https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles",
+      "path": "teardowns/2026-12-25-gheist-attempted-scaled-abuse-of-stolen-github-t.md",
+      "date": "2026-12-25",
+      "findings": [
+        {
+          "title": "Secret Exfiltration via Encoded Log Printing",
+          "what_happened": "An automated tool commits a workflow file that dumps environment variables and secrets into the console output using an encoding format. Because the encoding prevents string matching, security masks fail to intercept the sensitive values before they are downloaded via API and deleted.",
+          "broken_assumption": "The defender assumed that string-matching pattern filters would reliably catch and mask sensitive tokens in console outputs.",
+          "primitive": "blind-spot",
+          "how_found": [],
+          "moves": []
+        },
+        {
+          "title": "Unrestricted Secret Context Access in Isolated Jobs",
+          "what_happened": "Attackers leverage jobs configured with restricted token permissions to access and print sensitive repository and environment-scoped secrets. Since the permission restriction applies only to internal tokens rather than secret contexts, sensitive credentials remain exposed to the job.",
+          "broken_assumption": "The builder assumed that restricting execution token permissions automatically limits access to secret contexts and deployment environments.",
+          "primitive": "inherited-authority",
+          "how_found": [],
+          "moves": []
+        },
+        {
+          "title": "Host Pivoting via Local Agent and Socket Abuse",
+          "what_happened": "A secondary job targeting self-hosted runners mounts the host filesystem through local management sockets and searches system paths for stored credentials and tokens. This allows the process to harvest persistent secrets from local storage and process environments.",
+          "broken_assumption": "The defender assumed that running tasks within isolated runner infrastructure prevents them from inspecting host system state and local credentials.",
+          "primitive": "shared-space",
+          "how_found": [],
+          "moves": []
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://threats.wiz.io/all-incidents/ghostaction-campaign",
+          "label": "GhostAction",
+          "why": "It details an earlier campaign involving automated secret exfiltration through malicious workflow additions."
+        },
+        {
+          "url": "https://threats.wiz.io/all-incidents/megalodon-campaign-backdoors-github-repositories-via-ci-workflow-compromise",
+          "label": "Megalodon",
+          "why": "It describes a related supply chain incident where workflows were injected into repositories to gather sensitive cloud credentials."
+        }
+      ],
+      "links_read": [
+        "https://github.com/OpenSourceMalware/PolinRider",
+        "https://threats.wiz.io/all-incidents/megalodon-campaign-backdoors-github-repositories-via-ci-workflow-compromise",
+        "https://threats.wiz.io/all-incidents/ghostaction-campaign",
+        "https://github.blog/changelog/2026-07-28-github-actions-holds-potentially-malicious-workflows-for-approval/"
+      ]
+    }
+  },
+  "corrections": []
+}
