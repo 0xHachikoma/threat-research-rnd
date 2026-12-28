@@ -1925,10 +1925,55 @@
   let asmLimit = 60;
   let asmTimer = null;
 
+  const SEARCH_TERMS = {
+    primitives: {
+      "second-door": '"shadow API" OR "undocumented endpoint" OR "alternate code path" bypass',
+      "shared-space": '"tenant isolation" OR "sandbox escape" OR "shared memory" vulnerability',
+      "fail-open": '"fail-open" authentication OR authorization bypass',
+      "checked-not-used": 'TOCTOU OR "time-of-check" "time-of-use" OR "double fetch" vulnerability',
+      "two-readings": '"parser differential" OR "request smuggling" OR "canonicalization" bypass',
+      "data-as-command": '"command injection" OR "prompt injection" OR deserialization RCE',
+      "inherited-authority": '"privilege escalation" OR "overprivileged" OR "ambient authority"',
+      "borrowed-hands": 'CSRF OR "clickjacking" OR "social engineering" token hijack',
+      "exposed-secret": '"hardcoded secret" OR "credential leak" OR "token exposure" writeup',
+      "trusted-supplier": '"supply chain" compromise OR "dependency confusion" OR "typosquatting"',
+      "confused-helper": '"confused deputy" OR "delegate" OR "IAM passrole" privilege escalation',
+      "blind-spot": '"detection evasion" OR "logging bypass" OR "AV bypass" OR "telemetry blind spot"',
+      "built-in-autostart": 'persistence mechanism OR "autorun" OR "launchagent" OR "scheduled task"',
+      "telltale-response": '"timing side-channel" OR "oracle" OR "user enumeration" vulnerability',
+      "header-omission": '"missing security header" OR "HTTP header" bypass vulnerability',
+      "relative-path-traversal": '"path traversal" OR "zip slip" OR "symlink" vulnerability'
+    },
+    moves: {
+      "watch-official-client": '"traffic interception" OR "API discovery" proxy research',
+      "read-shipped-code": '"source code audit" OR "variant analysis" vulnerability research',
+      "replay-outside-ui": '"API fuzzing" OR "direct request" authorization bypass',
+      "change-one-input": '"differential fuzzing" OR "mutation testing" vulnerability',
+      "compare-two-states": '"state machine" OR "diffing" vulnerability analysis',
+      "check-the-promise": '"security guarantee" OR "threat model" bypass writeup',
+      "probe-the-boundary": '"trust boundary" OR "sandbox escape" testing writeup',
+      "automate-across-all": '"CodeQL" OR "Semgrep" "variant analysis" vulnerability',
+      "diff-shipped-vs-documented": '"patch diffing" OR "undocumented" API research',
+      "build-on-prior-work": '"variant analysis" OR "N-day" bypass research',
+      "take-apart-the-sample": '"malware analysis" OR "reverse engineering" technical writeup',
+      "pivot-on-infrastructure": '"infrastructure tracking" OR "threat hunting" pivot writeup',
+      "triage-an-anomaly": '"incident response" OR "threat hunting" anomaly investigation'
+    }
+  };
+
+  function gapResearchUrl(kKind, kKey, kEntry) {
+    const mapped = (SEARCH_TERMS[kKind] && SEARCH_TERMS[kKind][kKey]) || "";
+    const fallback = String(kKey || (kEntry && kEntry.name) || "").replace(/-/g, " ");
+    const base = mapped || `${fallback} vulnerability`;
+    const query = `${base} ("root cause" OR "technical writeup" OR "security research") -site:medium.com`;
+    return "https://www.google.com/search?q=" + encodeURIComponent(query);
+  }
+
+  // telltale-response (oracle/side-channel) belongs with entry/recon, not persistence
   const STAGE_BUCKETS = {
-    entry: new Set(["second-door", "two-readings", "data-as-command", "borrowed-hands", "trusted-supplier", "relative-path-traversal", "header-omission"]),
+    entry: new Set(["second-door", "two-readings", "data-as-command", "borrowed-hands", "trusted-supplier", "relative-path-traversal", "header-omission", "telltale-response"]),
     escalation: new Set(["confused-helper", "inherited-authority", "fail-open", "checked-not-used", "exposed-secret", "shared-space"]),
-    persistence: new Set(["built-in-autostart", "blind-spot", "telltale-response"])
+    persistence: new Set(["built-in-autostart", "blind-spot"])
   };
 
   function safeHttpUrl(u) {
@@ -1936,28 +1981,35 @@
     return /^https?:\/\//i.test(s) ? s : "";
   }
 
+  const ECO_RULES = [
+    ["AWS", /\b(aws|cloudtrail|iam)\b/i],
+    ["macOS", /\b(macos|apple|tcc|facetime)\b/i],
+    ["GitHub", /\b(github|gheist)\b/i],
+    ["Windows", /\b(windows|visual studio|ssms)\b/i],
+    ["Linux", /\b(linux|kernel)\b/i],
+    ["Appliance / Edge", /\b(barracuda|crushftp|edge appliance|edge appliances|firewall|vpn appliance)\b/i],
+    ["Identity / Cloud", /\b(entra|global admin|azure)\b/i],
+    ["Supply Chain", /\b(pyxcp|pypi|npm|supply chain)\b/i]
+  ];
+
   function inferEcosystem(title, url) {
-    const blob = (String(title || "") + " " + String(url || "")).toLowerCase();
-    if (blob.includes("aws") || blob.includes("cloudtrail") || blob.includes("iam")) return "AWS";
-    if (blob.includes("macos") || blob.includes("apple") || blob.includes("tcc") || blob.includes("facetime")) return "macOS";
-    if (blob.includes("github") || blob.includes("gheist")) return "GitHub";
-    if (blob.includes("windows") || blob.includes("visual studio") || blob.includes("ssms")) return "Windows";
-    if (blob.includes("linux") || blob.includes("kernel")) return "Linux";
-    if (blob.includes("barracuda") || blob.includes("crushftp") || blob.includes("edge")) return "Appliance / Edge";
-    if (blob.includes("entra") || blob.includes("global admin") || blob.includes("azure")) return "Identity / Cloud";
-    if (blob.includes("python") || blob.includes("pyxcp") || blob.includes("npm") || blob.includes("hook")) return "Supply Chain";
+    const blob = String(title || "") + " " + String(url || "");
+    for (const [label, re] of ECO_RULES) {
+      if (re.test(blob)) return label;
+    }
     return "Web / Other";
   }
 
   function sparkQuestions() {
     const prims = (library && library.primitives) || {};
     return Object.keys(prims)
-      .filter(k => prims[k] && typeof prims[k].question === "string" && prims[k].question.trim())
+      .filter(k => prims[k] && (isAdmin() || prims[k].status !== "proposed") && typeof prims[k].question === "string" && prims[k].question.trim())
       .map(k => ({ id: k, name: prims[k].name || k, question: prims[k].question.trim() }));
   }
 
   function flattenFindings() {
     const cases = (library && library.cases) || {};
+    const prims = (library && library.primitives) || {};
     const out = [];
     for (const cid of Object.keys(cases)) {
       const c = cases[cid];
@@ -1967,16 +2019,18 @@
       const eco = inferEcosystem(cTitle, cUrl);
       for (const f of c.findings) {
         if (!f || typeof f !== "object") continue;
-        const pList = Array.isArray(f.primitives)
+        const rawList = Array.isArray(f.primitives)
           ? f.primitives.filter(Boolean)
           : (f.primitive ? [f.primitive] : []);
+        // Gate unapproved proposed primitives from public visitors
+        const pList = rawList.filter(pid => isAdmin() || !prims[pid] || prims[pid].status !== "proposed");
+        if (rawList.length && !pList.length && !isAdmin()) continue;
         const stages = new Set();
         for (const pid of pList) {
           for (const [st, set] of Object.entries(STAGE_BUCKETS)) {
             if (set.has(pid)) stages.add(st);
           }
         }
-        if (!stages.size) stages.add("entry");
         out.push({
           title: String(f.title || "Untitled finding"),
           caseTitle: cTitle,
@@ -2012,48 +2066,6 @@
     closeAllDrawers();
     const app = document.getElementById("app");
     const read = getReadSet();
-    const SEARCH_TERMS = {
-      primitives: {
-        "second-door": '"shadow API" OR "undocumented endpoint" OR "alternate code path" bypass',
-        "shared-space": '"tenant isolation" OR "sandbox escape" OR "shared memory" vulnerability',
-        "fail-open": '"fail-open" authentication OR authorization bypass',
-        "checked-not-used": 'TOCTOU OR "time-of-check" "time-of-use" OR "double fetch" vulnerability',
-        "two-readings": '"parser differential" OR "request smuggling" OR "canonicalization" bypass',
-        "data-as-command": '"command injection" OR "prompt injection" OR deserialization RCE',
-        "inherited-authority": '"privilege escalation" OR "overprivileged" OR "ambient authority"',
-        "borrowed-hands": 'CSRF OR "clickjacking" OR "social engineering" token hijack',
-        "exposed-secret": '"hardcoded secret" OR "credential leak" OR "token exposure" writeup',
-        "trusted-supplier": '"supply chain" compromise OR "dependency confusion" OR "typosquatting"',
-        "confused-helper": '"confused deputy" OR "delegate" OR "IAM passrole" privilege escalation',
-        "blind-spot": '"detection evasion" OR "logging bypass" OR "AV bypass" OR "telemetry blind spot"',
-        "built-in-autostart": 'persistence mechanism OR "autorun" OR "launchagent" OR "scheduled task"',
-        "telltale-response": '"timing side-channel" OR "oracle" OR "user enumeration" vulnerability',
-        "header-omission": '"missing security header" OR "HTTP header" bypass vulnerability',
-        "relative-path-traversal": '"path traversal" OR "zip slip" OR "symlink" vulnerability'
-      },
-      moves: {
-        "watch-official-client": '"traffic interception" OR "API discovery" proxy research',
-        "read-shipped-code": '"source code audit" OR "variant analysis" vulnerability research',
-        "replay-outside-ui": '"API fuzzing" OR "direct request" authorization bypass',
-        "change-one-input": '"differential fuzzing" OR "mutation testing" vulnerability',
-        "compare-two-states": '"state machine" OR "diffing" vulnerability analysis',
-        "check-the-promise": '"security guarantee" OR "threat model" bypass writeup',
-        "probe-the-boundary": '"trust boundary" OR "sandbox escape" testing writeup',
-        "automate-across-all": '"CodeQL" OR "Semgrep" "variant analysis" vulnerability',
-        "diff-shipped-vs-documented": '"patch diffing" OR "undocumented" API research',
-        "build-on-prior-work": '"variant analysis" OR "N-day" bypass research',
-        "take-apart-the-sample": '"malware analysis" OR "reverse engineering" technical writeup',
-        "pivot-on-infrastructure": '"infrastructure tracking" OR "threat hunting" pivot writeup',
-        "triage-an-anomaly": '"incident response" OR "threat hunting" anomaly investigation'
-      }
-    };
-    const gapResearchUrl = (kKind, kKey, kEntry) => {
-      const mapped = (SEARCH_TERMS[kKind] && SEARCH_TERMS[kKind][kKey]) || "";
-      const fallback = String(kKey || (kEntry && kEntry.name) || "").replace(/-/g, " ");
-      const base = mapped || `${fallback} vulnerability`;
-      const query = `${base} ("root cause" OR "technical writeup" OR "security research") -site:medium.com`;
-      return "https://www.google.com/search?q=" + encodeURIComponent(query);
-    };
     // readers never see undecided suggestions; a primitive you wrote shows even before any article uses it
     const keys = usedKeys(kind).filter(k => isAdmin() || library[kind][k].status !== "proposed");
     if (kind === "primitives") keys.push(...Object.keys(library.primitives)
@@ -2074,7 +2086,7 @@
       app.innerHTML = `
         <div class="idx-hero">
           <h1>Pattern Chains</h1>
-          <p>Deterministic composition across saved teardowns. Zero generated claims: every step links directly to its verbatim source finding.</p>
+          <p>Verbatim cross-case composition (random sample, zero generated claims). Every step respects your filter and links directly to its source finding.</p>
         </div>
         ${tabs}
         <div class="chain-note">Conceptual pattern composition across stages (not a claimed live exploit linking these specific vendors).</div>
@@ -2091,16 +2103,13 @@
       const ecoSel = document.getElementById("chainEco");
       const pick = (stage, used, ecoPref) => {
         let pool = all.filter(f => f.stages.includes(stage));
-        if (!pool.length) pool = all;
-        if (ecoPref !== "any") {
-          const same = pool.filter(f => f.eco === ecoPref);
-          if (same.length) pool = same;
-        }
+        if (ecoPref !== "any") pool = pool.filter(f => f.eco === ecoPref);
+        if (!pool.length) return null;
         const withAssump = pool.filter(f => f.broken_assumption);
         if (withAssump.length) pool = withAssump;
         const fresh = pool.filter(f => !used.has(f.caseTitle));
         const src = fresh.length ? fresh : pool;
-        return src.length ? src[Math.floor(Math.random() * src.length)] : null;
+        return src[Math.floor(Math.random() * src.length)];
       };
       const drawChain = () => {
         if (!all.length) {
@@ -2116,30 +2125,35 @@
           { label: "1. Entry / Boundary", node: n1 },
           { label: "2. Escalation / Access", node: n2 },
           { label: "3. Persistence / Evasion", node: n3 }
-        ].filter(s => s.node);
-        const uniqueEcos = Array.from(new Set(stages.map(s => s.node.eco)));
+        ];
+        const filled = stages.filter(s => s.node);
+        const uniqueEcos = Array.from(new Set(filled.map(s => s.node.eco)));
         mount.innerHTML = `<div class="chain-grid">${stages.map((s, idx) => `
           <div class="stage-card">
             <div class="stage-top">
               <span class="stage-lbl">${escapeHtml(s.label)}</span>
-              <span class="stage-eco">${escapeHtml(s.node.eco)}</span>
+              ${s.node ? `<span class="stage-eco">${escapeHtml(s.node.eco)}</span>` : ""}
             </div>
-            <h3 class="stage-title">${escapeHtml(s.node.title)}</h3>
-            <p class="stage-ba"><strong>Broken assumption:</strong> ${escapeHtml(s.node.broken_assumption || "Not recorded for this finding.")}</p>
-            ${s.node.url ? `<a class="stage-link" href="${escapeHtml(s.node.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.node.caseTitle)}">${escapeHtml(s.node.caseTitle)} ↗</a>` : `<span class="stage-eco">${escapeHtml(s.node.caseTitle.slice(0, 40))}</span>`}
+            ${s.node ? `
+              <h3 class="stage-title">${escapeHtml(s.node.title)}</h3>
+              <p class="stage-ba"><strong>Broken assumption:</strong> ${escapeHtml(s.node.broken_assumption || "Not recorded for this finding.")}</p>
+              ${s.node.url ? `<a class="stage-link" href="${escapeHtml(s.node.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.node.caseTitle)}">${escapeHtml(s.node.caseTitle)} ↗</a>` : `<span class="stage-eco">${escapeHtml(s.node.caseTitle)}</span>`}
+            ` : `<p class="stage-ba">No saved finding matches this stage${ecoPref !== "any" ? ` in ${escapeHtml(ecoPref)}` : ""}.</p>`}
           </div>
           ${idx < stages.length - 1 ? `<div class="chain-arrow">→</div>` : ""}
         `).join("")}</div>
-        <div class="chain-eco-summary">${uniqueEcos.length === 1
-          ? `Same ecosystem (${escapeHtml(uniqueEcos[0])}) across all shown stages.`
-          : `Cross-ecosystem analogy (${uniqueEcos.map(escapeHtml).join(" -> ")}).`}</div>`;
+        <div class="chain-eco-summary">${!filled.length
+          ? "No findings match this filter."
+          : (uniqueEcos.length === 1
+            ? `Same ecosystem (${escapeHtml(uniqueEcos[0])}) across ${filled.length} matched stage${filled.length === 1 ? "" : "s"}.`
+            : `Cross-ecosystem sample (${uniqueEcos.map(escapeHtml).join(" -> ")}).`)}</div>`;
       };
       ecoSel.addEventListener("change", drawChain);
       document.getElementById("chainShuffle").addEventListener("click", drawChain);
       drawChain();
     } else if (isAssumptions) {
       const all = flattenFindings().filter(f => f.broken_assumption);
-      const primKeys = Object.keys((library && library.primitives) || {}).sort();
+      const primKeys = Object.keys((library && library.primitives) || {}).filter(k => isAdmin() || library.primitives[k].status !== "proposed").sort();
       app.innerHTML = `
         <div class="idx-hero">
           <h1>Broken Assumptions</h1>
