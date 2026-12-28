@@ -36,13 +36,13 @@ flowchart LR
 
 Valence runs strictly on free-tier Gemini API models with zero paid billing required. Unless `GEMINI_MODEL` is explicitly set in `.github/workflows/valence.yml`, `scripts/run_teardown.py` automatically tries the fallback chain in order:
 
-1. `gemini-helium`
+1. `gemini-3.5-flash-lite`
 
-2. `gemini-4-hydrogen`
+2. `gemini-3.8-flash`
 
-3. `gemini-3.8-flash`
+3. `gemini-4-hydrogen`
 
-4. `gemini-3.5-flash-lite`
+4. `gemini-helium`
 
 To change the active model later, edit (or remove) the `GEMINI_MODEL` line inside `.github/workflows/valence.yml`. You never need to delete the repository or redo Cloudflare Pages setup to switch models.
 
