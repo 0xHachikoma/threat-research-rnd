@@ -458,6 +458,100 @@
       gap: 8px;
       padding-top: 2px;
     }
+    .rank-badge[role="button"] { cursor: pointer; transition: border-color 0.14s ease, color 0.14s ease; }
+    .rank-badge[role="button"]:hover { border-color: var(--teal); color: var(--ink); }
+    .spark-drawer {
+      margin-top: 12px;
+      background: var(--surface);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .spark-drawer .spark-tag { font-family: var(--font-mono); font-size: 10px; color: var(--teal); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .spark-drawer .spark-q { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.4; margin: 0 0 2px; }
+    .spark-drawer .spark-sub { font-size: 12px; color: var(--muted); margin: 0; }
+    .spark-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+    .chain-note {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.48;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 13px;
+      margin-bottom: 12px;
+    }
+    .chain-toolbar, .asm-toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .lab-input, .lab-select {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      outline: none;
+    }
+    .lab-input { flex: 1; min-width: 190px; }
+    .lab-input:focus, .lab-select:focus { border-color: var(--teal); }
+    .chain-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    @media (min-width: 780px) {
+      .chain-grid { grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; }
+    }
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .stage-lbl { color: var(--teal); font-weight: 600; }
+    .stage-eco { color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; text-transform: none; }
+    .stage-title { font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.38; margin: 0; }
+    .stage-ba { font-size: 12px; color: var(--muted); line-height: 1.48; margin: 0; padding-top: 6px; border-top: 1px solid var(--border); }
+    .stage-ba strong { color: var(--ink); font-weight: 500; }
+    .stage-link { margin-top: auto; font-family: var(--font-mono); font-size: 11px; color: var(--teal); text-decoration: none; padding-top: 4px; }
+    .stage-link:hover { text-decoration: underline; }
+    .chain-arrow { display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 16px; color: var(--muted); opacity: 0.6; }
+    .chain-eco-summary { margin-top: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+    .asm-list { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .asm-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 13px 15px; }
+    .asm-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 10.5px; margin-bottom: 6px; }
+    .asm-prim { color: var(--teal); }
+    .asm-eco { color: var(--muted); }
+    .asm-q { font-size: 13.5px; font-weight: 500; color: var(--ink); line-height: 1.48; margin: 0 0 7px; }
+    .asm-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+    .asm-meta a { font-family: var(--font-mono); font-size: 11px; color: var(--teal); text-decoration: none; }
+    .asm-meta a:hover { text-decoration: underline; }
+    .asm-foot { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 11px; color: var(--muted); flex-wrap: wrap; gap: 8px; }
+    .shelf-gap-link {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--teal);
+      text-decoration: none;
+      opacity: 0.86;
+      transition: opacity 0.14s ease;
+    }
+    .shelf-gap-link:hover { opacity: 1; text-decoration: underline; }
     .shelf-more {
       border: 0;
       background: transparent;
@@ -1687,7 +1781,7 @@
         <h1>Valence</h1>
         <p>Verbatim primary-source threat research with toggleable tradecraft notes, live-checked prior art, counter-evidence, and primitive collisions.</p>
         <div class="rank-strip">
-          <span class="rank-badge">★ ${escapeHtml(getRank(readCount))}</span>
+          <span class="rank-badge" id="rankSparkBtn" role="button" tabindex="0" title="Click for a real question from Orbitals">★ ${escapeHtml(getRank(readCount))}</span>
           <span>·</span>
           <span>${readCount}/${items.length} read</span>
           <span>·</span>
@@ -1695,6 +1789,7 @@
           <span>·</span>
           <a href="#orbitals" id="toOrbitals">orbitals</a>
         </div>
+        <div id="sparkMount"></div>
       </div>
       ${allTags.length ? `<div class="filters">
         <button class="filter-btn ${activeTag === "all" ? "active" : ""}" data-tag="all">all</button>
@@ -1717,6 +1812,43 @@
     `;
 
     document.getElementById("toOrbitals").addEventListener("click", (e) => { e.preventDefault(); renderOrbitals("orbitals"); });
+    const sparkBtn = document.getElementById("rankSparkBtn");
+    const sparkMount = document.getElementById("sparkMount");
+    if (sparkBtn && sparkMount) {
+      const renderSpark = () => {
+        const pool = sparkQuestions();
+        if (!pool.length) {
+          sparkMount.innerHTML = `<div class="spark-drawer"><div><div class="spark-tag">Rank Strip Spark</div><p class="spark-sub">No Orbitals questions loaded yet.</p></div><button class="filter-btn" type="button" id="sparkClose">close</button></div>`;
+        } else {
+          const item = pool[sparkIdx % pool.length];
+          sparkMount.innerHTML = `<div class="spark-drawer">
+            <div>
+              <div class="spark-tag">Ask of any system · ${escapeHtml(item.id)}</div>
+              <p class="spark-q">${escapeHtml(item.question)}</p>
+              <p class="spark-sub">${escapeHtml(item.name)}</p>
+            </div>
+            <div class="spark-actions">
+              <button class="filter-btn" type="button" id="sparkNext">next</button>
+              <button class="filter-btn" type="button" id="sparkClose">close</button>
+            </div>
+          </div>`;
+        }
+        const closeBtn = document.getElementById("sparkClose");
+        if (closeBtn) closeBtn.addEventListener("click", () => { sparkOpen = false; sparkMount.innerHTML = ""; });
+        const nextBtn = document.getElementById("sparkNext");
+        if (nextBtn) nextBtn.addEventListener("click", () => { sparkIdx++; renderSpark(); });
+      };
+      const toggleSpark = () => {
+        sparkOpen = !sparkOpen;
+        if (sparkOpen) { sparkIdx++; renderSpark(); }
+        else { sparkMount.innerHTML = ""; }
+      };
+      sparkBtn.addEventListener("click", toggleSpark);
+      sparkBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSpark(); }
+      });
+      if (sparkOpen) renderSpark();
+    }
     app.querySelectorAll(".filter-btn").forEach(b => b.addEventListener("click", () => {
       activeTag = b.dataset.tag;
       renderIndex();
@@ -1787,8 +1919,90 @@
   const PASS_KEY = "valence_pass";
   const isAdmin = () => !!sessionStorage.getItem(PASS_KEY);
 
+  let sparkOpen = false;
+  let sparkIdx = 0;
+  let asmLimit = 60;
+  let asmTimer = null;
+
+  const STAGE_BUCKETS = {
+    entry: new Set(["second-door", "two-readings", "data-as-command", "borrowed-hands", "trusted-supplier", "relative-path-traversal", "header-omission"]),
+    escalation: new Set(["confused-helper", "inherited-authority", "fail-open", "checked-not-used", "exposed-secret", "shared-space"]),
+    persistence: new Set(["built-in-autostart", "blind-spot", "telltale-response"])
+  };
+
+  function safeHttpUrl(u) {
+    const s = String(u || "").trim();
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+
+  function inferEcosystem(title, url) {
+    const blob = (String(title || "") + " " + String(url || "")).toLowerCase();
+    if (blob.includes("aws") || blob.includes("cloudtrail") || blob.includes("iam")) return "AWS";
+    if (blob.includes("macos") || blob.includes("apple") || blob.includes("tcc") || blob.includes("facetime")) return "macOS";
+    if (blob.includes("github") || blob.includes("gheist")) return "GitHub";
+    if (blob.includes("windows") || blob.includes("visual studio") || blob.includes("ssms")) return "Windows";
+    if (blob.includes("linux") || blob.includes("kernel")) return "Linux";
+    if (blob.includes("barracuda") || blob.includes("crushftp") || blob.includes("edge")) return "Appliance / Edge";
+    if (blob.includes("entra") || blob.includes("global admin") || blob.includes("azure")) return "Identity / Cloud";
+    if (blob.includes("python") || blob.includes("pyxcp") || blob.includes("npm") || blob.includes("hook")) return "Supply Chain";
+    return "Web / Other";
+  }
+
+  function sparkQuestions() {
+    const prims = (library && library.primitives) || {};
+    return Object.keys(prims)
+      .filter(k => prims[k] && typeof prims[k].question === "string" && prims[k].question.trim())
+      .map(k => ({ id: k, name: prims[k].name || k, question: prims[k].question.trim() }));
+  }
+
+  function flattenFindings() {
+    const cases = (library && library.cases) || {};
+    const out = [];
+    for (const cid of Object.keys(cases)) {
+      const c = cases[cid];
+      if (!c || !Array.isArray(c.findings)) continue;
+      const cTitle = String(c.title || cid || "Untitled case");
+      const cUrl = safeHttpUrl(c.url);
+      const eco = inferEcosystem(cTitle, cUrl);
+      for (const f of c.findings) {
+        if (!f || typeof f !== "object") continue;
+        const pList = Array.isArray(f.primitives)
+          ? f.primitives.filter(Boolean)
+          : (f.primitive ? [f.primitive] : []);
+        const stages = new Set();
+        for (const pid of pList) {
+          for (const [st, set] of Object.entries(STAGE_BUCKETS)) {
+            if (set.has(pid)) stages.add(st);
+          }
+        }
+        if (!stages.size) stages.add("entry");
+        out.push({
+          title: String(f.title || "Untitled finding"),
+          caseTitle: cTitle,
+          url: cUrl,
+          path: c.path || "",
+          eco,
+          primitives: pList,
+          stages: Array.from(stages),
+          broken_assumption: String(f.broken_assumption || "").trim()
+        });
+      }
+    }
+    return out;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sparkOpen) {
+      sparkOpen = false;
+      const sm = document.getElementById("sparkMount");
+      if (sm) sm.innerHTML = "";
+    }
+  });
+
   function renderOrbitals(route) {
     const [, kindArg, key] = String(route || "orbitals").split("/");
+    const isChains = kindArg === "chains";
+    const isAssumptions = kindArg === "assumptions";
     const kind = kindArg === "moves" ? "moves" : "primitives";
     const hash = "#" + ["orbitals", kindArg, key].filter(Boolean).join("/");
     document.body.className = "view-index";
@@ -1797,6 +2011,48 @@
     closeAllDrawers();
     const app = document.getElementById("app");
     const read = getReadSet();
+    const SEARCH_TERMS = {
+      primitives: {
+        "second-door": '"shadow API" OR "undocumented endpoint" OR "alternate code path" bypass',
+        "shared-space": '"tenant isolation" OR "sandbox escape" OR "shared memory" vulnerability',
+        "fail-open": '"fail-open" authentication OR authorization bypass',
+        "checked-not-used": 'TOCTOU OR "time-of-check" "time-of-use" OR "double fetch" vulnerability',
+        "two-readings": '"parser differential" OR "request smuggling" OR "canonicalization" bypass',
+        "data-as-command": '"command injection" OR "prompt injection" OR deserialization RCE',
+        "inherited-authority": '"privilege escalation" OR "overprivileged" OR "ambient authority"',
+        "borrowed-hands": 'CSRF OR "clickjacking" OR "social engineering" token hijack',
+        "exposed-secret": '"hardcoded secret" OR "credential leak" OR "token exposure" writeup',
+        "trusted-supplier": '"supply chain" compromise OR "dependency confusion" OR "typosquatting"',
+        "confused-helper": '"confused deputy" OR "delegate" OR "IAM passrole" privilege escalation',
+        "blind-spot": '"detection evasion" OR "logging bypass" OR "AV bypass" OR "telemetry blind spot"',
+        "built-in-autostart": 'persistence mechanism OR "autorun" OR "launchagent" OR "scheduled task"',
+        "telltale-response": '"timing side-channel" OR "oracle" OR "user enumeration" vulnerability',
+        "header-omission": '"missing security header" OR "HTTP header" bypass vulnerability',
+        "relative-path-traversal": '"path traversal" OR "zip slip" OR "symlink" vulnerability'
+      },
+      moves: {
+        "watch-official-client": '"traffic interception" OR "API discovery" proxy research',
+        "read-shipped-code": '"source code audit" OR "variant analysis" vulnerability research',
+        "replay-outside-ui": '"API fuzzing" OR "direct request" authorization bypass',
+        "change-one-input": '"differential fuzzing" OR "mutation testing" vulnerability',
+        "compare-two-states": '"state machine" OR "diffing" vulnerability analysis',
+        "check-the-promise": '"security guarantee" OR "threat model" bypass writeup',
+        "probe-the-boundary": '"trust boundary" OR "sandbox escape" testing writeup',
+        "automate-across-all": '"CodeQL" OR "Semgrep" "variant analysis" vulnerability',
+        "diff-shipped-vs-documented": '"patch diffing" OR "undocumented" API research',
+        "build-on-prior-work": '"variant analysis" OR "N-day" bypass research',
+        "take-apart-the-sample": '"malware analysis" OR "reverse engineering" technical writeup',
+        "pivot-on-infrastructure": '"infrastructure tracking" OR "threat hunting" pivot writeup',
+        "triage-an-anomaly": '"incident response" OR "threat hunting" anomaly investigation'
+      }
+    };
+    const gapResearchUrl = (kKind, kKey, kEntry) => {
+      const mapped = (SEARCH_TERMS[kKind] && SEARCH_TERMS[kKind][kKey]) || "";
+      const fallback = String(kKey || (kEntry && kEntry.name) || "").replace(/-/g, " ");
+      const base = mapped || `${fallback} vulnerability`;
+      const query = `${base} ("root cause" OR "technical writeup" OR "security research") -site:medium.com`;
+      return "https://www.google.com/search?q=" + encodeURIComponent(query);
+    };
     // readers never see undecided suggestions; a primitive you wrote shows even before any article uses it
     const keys = usedKeys(kind).filter(k => isAdmin() || library[kind][k].status !== "proposed");
     if (kind === "primitives") keys.push(...Object.keys(library.primitives)
@@ -1805,17 +2061,163 @@
     const readIn = (leaves) => leaves.filter(({ c }) => read.has(c.path)).length;
     const tabs = `<div class="filters">
       <button class="filter-btn" type="button" data-go="articles">← articles</button>
-      <button class="filter-btn ${kind === "primitives" ? "active" : ""}" type="button" data-go="orbitals/primitives">why it broke</button>
-      <button class="filter-btn ${kind === "moves" ? "active" : ""}" type="button" data-go="orbitals/moves">how it was found</button>
+      <button class="filter-btn ${!isChains && !isAssumptions && kind === "primitives" ? "active" : ""}" type="button" data-go="orbitals/primitives">why it broke</button>
+      <button class="filter-btn ${!isChains && !isAssumptions && kind === "moves" ? "active" : ""}" type="button" data-go="orbitals/moves">how it was found</button>
+      <button class="filter-btn ${isChains ? "active" : ""}" type="button" data-go="orbitals/chains">pattern chains</button>
+      <button class="filter-btn ${isAssumptions ? "active" : ""}" type="button" data-go="orbitals/assumptions">assumptions</button>
     </div>`;
 
-    if (entry) {
+    if (isChains) {
+      const all = flattenFindings();
+      const ecosystems = Array.from(new Set(all.map(f => f.eco))).sort();
+      app.innerHTML = `
+        <div class="idx-hero">
+          <h1>Pattern Chains</h1>
+          <p>Deterministic composition across saved teardowns. Zero generated claims: every step links directly to its verbatim source finding.</p>
+        </div>
+        ${tabs}
+        <div class="chain-note">Conceptual pattern composition across stages (not a claimed live exploit linking these specific vendors).</div>
+        <div class="chain-toolbar">
+          <select class="lab-select" id="chainEco">
+            <option value="any">All ecosystems</option>
+            ${ecosystems.map(ec => `<option value="${escapeHtml(ec)}">${escapeHtml(ec)}</option>`).join("")}
+          </select>
+          <button class="filter-btn active" type="button" id="chainShuffle">shuffle real chain</button>
+        </div>
+        <div id="chainMount"></div>
+      `;
+      const mount = document.getElementById("chainMount");
+      const ecoSel = document.getElementById("chainEco");
+      const pick = (stage, used, ecoPref) => {
+        let pool = all.filter(f => f.stages.includes(stage));
+        if (!pool.length) pool = all;
+        if (ecoPref !== "any") {
+          const same = pool.filter(f => f.eco === ecoPref);
+          if (same.length) pool = same;
+        }
+        const withAssump = pool.filter(f => f.broken_assumption);
+        if (withAssump.length) pool = withAssump;
+        const fresh = pool.filter(f => !used.has(f.caseTitle));
+        const src = fresh.length ? fresh : pool;
+        return src.length ? src[Math.floor(Math.random() * src.length)] : null;
+      };
+      const drawChain = () => {
+        if (!all.length) {
+          mount.innerHTML = `<div class="empty">No findings loaded yet. Run an article first.</div>`;
+          return;
+        }
+        const ecoPref = ecoSel.value;
+        const used = new Set();
+        const n1 = pick("entry", used, ecoPref); if (n1) used.add(n1.caseTitle);
+        const n2 = pick("escalation", used, ecoPref); if (n2) used.add(n2.caseTitle);
+        const n3 = pick("persistence", used, ecoPref);
+        const stages = [
+          { label: "1. Entry / Boundary", node: n1 },
+          { label: "2. Escalation / Access", node: n2 },
+          { label: "3. Persistence / Evasion", node: n3 }
+        ].filter(s => s.node);
+        const uniqueEcos = Array.from(new Set(stages.map(s => s.node.eco)));
+        mount.innerHTML = `<div class="chain-grid">${stages.map((s, idx) => `
+          <div class="stage-card">
+            <div class="stage-top">
+              <span class="stage-lbl">${escapeHtml(s.label)}</span>
+              <span class="stage-eco">${escapeHtml(s.node.eco)}</span>
+            </div>
+            <h3 class="stage-title">${escapeHtml(s.node.title)}</h3>
+            <p class="stage-ba"><strong>Broken assumption:</strong> ${escapeHtml(s.node.broken_assumption || "Not recorded for this finding.")}</p>
+            ${s.node.url ? `<a class="stage-link" href="${escapeHtml(s.node.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.node.caseTitle.slice(0, 44))} ↗</a>` : `<span class="stage-eco">${escapeHtml(s.node.caseTitle.slice(0, 40))}</span>`}
+          </div>
+          ${idx < stages.length - 1 ? `<div class="chain-arrow">→</div>` : ""}
+        `).join("")}</div>
+        <div class="chain-eco-summary">${uniqueEcos.length === 1
+          ? `Same ecosystem (${escapeHtml(uniqueEcos[0])}) across all shown stages.`
+          : `Cross-ecosystem analogy (${uniqueEcos.map(escapeHtml).join(" -> ")}).`}</div>`;
+      };
+      ecoSel.addEventListener("change", drawChain);
+      document.getElementById("chainShuffle").addEventListener("click", drawChain);
+      drawChain();
+    } else if (isAssumptions) {
+      const all = flattenFindings().filter(f => f.broken_assumption);
+      const primKeys = Object.keys((library && library.primitives) || {}).sort();
+      app.innerHTML = `
+        <div class="idx-hero">
+          <h1>Broken Assumptions</h1>
+          <p>${all.length} verbatim engineering assumptions disproved across ${Object.keys((library && library.cases) || {}).length} saved articles.</p>
+        </div>
+        ${tabs}
+        <div class="asm-toolbar">
+          <input class="lab-input" id="asmSearch" type="text" placeholder="Filter assumptions (e.g. log, parser, token, path)..." />
+          <select class="lab-select" id="asmPrim">
+            <option value="all">All primitives</option>
+            ${primKeys.map(pk => `<option value="${escapeHtml(pk)}">${escapeHtml(pk)}</option>`).join("")}
+          </select>
+          <button class="filter-btn active" type="button" id="asmCopy">copy checklist</button>
+        </div>
+        <div id="asmMount"></div>
+      `;
+      const mount = document.getElementById("asmMount");
+      const qEl = document.getElementById("asmSearch");
+      const pEl = document.getElementById("asmPrim");
+      const copyBtn = document.getElementById("asmCopy");
+      let lastFiltered = [];
+      const drawAsm = () => {
+        const q = qEl.value.trim().toLowerCase();
+        const pf = pEl.value;
+        lastFiltered = all.filter(f => {
+          if (pf !== "all" && !f.primitives.includes(pf)) return false;
+          if (q) {
+            const hay = (f.broken_assumption + " " + f.title + " " + f.caseTitle + " " + f.primitives.join(" ")).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (!lastFiltered.length) {
+          mount.innerHTML = `<div class="empty">No matching broken assumptions.</div>`;
+          return;
+        }
+        const slice = lastFiltered.slice(0, asmLimit);
+        mount.innerHTML = `<div class="asm-list">${slice.map(f => `
+          <div class="asm-item">
+            <div class="asm-top">
+              <span class="asm-prim">${escapeHtml(f.primitives.join(", ") || "unclassified")}</span>
+              <span class="asm-eco">${escapeHtml(f.eco)}</span>
+            </div>
+            <p class="asm-q">"${escapeHtml(f.broken_assumption)}"</p>
+            <div class="asm-meta">
+              <span>${escapeHtml(f.title)}</span>
+              ${f.url ? `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer">source ↗</a>` : ""}
+            </div>
+          </div>
+        `).join("")}</div>
+        <div class="asm-foot">
+          <span>Showing ${slice.length} of ${lastFiltered.length}</span>
+          ${lastFiltered.length > slice.length ? `<button class="filter-btn" type="button" id="asmMore">show more (+60)</button>` : ""}
+        </div>`;
+        const moreBtn = document.getElementById("asmMore");
+        if (moreBtn) moreBtn.addEventListener("click", () => { asmLimit += 60; drawAsm(); });
+      };
+      qEl.addEventListener("input", () => {
+        clearTimeout(asmTimer);
+        asmTimer = setTimeout(() => { asmLimit = 60; drawAsm(); }, 120);
+      });
+      pEl.addEventListener("change", () => { asmLimit = 60; drawAsm(); });
+      copyBtn.addEventListener("click", () => {
+        const md = lastFiltered.map(f => `- [ ] Verify assumption does not hold: "${f.broken_assumption}" (${f.primitives.join(", ") || "general"})`).join("\n");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(md).catch(() => {});
+        }
+        copyBtn.textContent = `copied ${lastFiltered.length}`;
+        setTimeout(() => { copyBtn.textContent = "copy checklist"; }, 1400);
+      });
+      drawAsm();
+    } else if (entry) {
       const leaves = findingsBy(kind, key);
       app.innerHTML = `
         <div class="idx-hero">
           <h1>${escapeHtml(nameOf(entry))}</h1>
           <p>${escapeHtml(entry.nickname ? entry.name + ". " : "")}${escapeHtml(entry.idea || "")}</p>
           ${entry.question ? `<div class="tree-ask">${escapeHtml(entry.question)}</div>` : ""}
+          <div style="margin-top:8px"><a class="shelf-gap-link" href="${gapResearchUrl(kind, key, entry)}" target="_blank" rel="noopener noreferrer">find more research on Google ↗</a></div>
         </div>
         ${tabs}
         ${leaves.map(({ c, f }) => `<div class="tree-item">
@@ -1868,9 +2270,12 @@
               ${leaves[0]?.f.evidence ? `<button class="cbtn" type="button" data-card="why" data-key="${escapeHtml(k)}">Show why</button>` : ""}
             </div>` : ""}
             <div class="shelf-foot">
-              ${leaves.length > 2
-                ? `<button class="shelf-more" type="button" data-expand="${escapeHtml(expId)}">${isOpen ? "Show less" : `+ ${leaves.length - 2} more`}</button>`
-                : `<span></span>`}
+              <div style="display:flex;align-items:center;gap:12px">
+                ${leaves.length > 2
+                  ? `<button class="shelf-more" type="button" data-expand="${escapeHtml(expId)}">${isOpen ? "Show less" : `+ ${leaves.length - 2} more`}</button>`
+                  : ""}
+                <a class="shelf-gap-link" href="${gapResearchUrl(kind, k, e)}" target="_blank" rel="noopener noreferrer" title="Search Google for technical writeups">find research ↗</a>
+              </div>
               <button class="shelf-open-all" type="button" data-go="orbitals/${kind}/${escapeHtml(k)}">view details →</button>
             </div>
           </div>`;
