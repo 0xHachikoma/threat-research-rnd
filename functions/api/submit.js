@@ -1,5 +1,5 @@
 /**
- * Cloudflare Pages Function — POST /api/submit
+ * Cloudflare Pages Function: POST /api/submit
  * Place at: functions/api/submit.js (repo ROOT, NOT inside web/)
  *
  * Required Cloudflare Pages Environment Variables (Encrypted):
