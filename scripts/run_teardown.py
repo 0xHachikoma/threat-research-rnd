@@ -37,6 +37,7 @@ from google.genai import types
 from tavily import TavilyClient
 
 import library
+from safe_http import UnsafeUrlError, safe_get
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -319,8 +320,12 @@ def _clean_doc_url(url: str) -> str:
 
 
 def _strip_stray_cjk(md: str) -> str:
-    """Removes isolated stray CJK token glitches (e.g., '* 柏 **Why...**')."""
-    return re.sub(r"(?<=\s)[\u4e00-\u9fff](?=\s)", "", md).replace("  ", " ")
+    """Removes isolated stray CJK token glitches without flattening indentation inside code blocks."""
+    parts = re.split(r"(```[\s\S]*?```)", md)
+    for idx in range(0, len(parts), 2):
+        # Collapse only the double space left behind by removing an isolated CJK token
+        parts[idx] = re.sub(r" [\u4e00-\u9fff] ", " ", parts[idx])
+    return "".join(parts)
 
 
 def _is_ignored_heading(heading: str) -> bool:
@@ -992,7 +997,7 @@ def parse_article_to_sections(url: str, tavily: Optional[TavilyClient] = None, c
     html = ""
     fetch_err: Optional[Exception] = None
     try:
-        resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
+        resp = safe_get(url, headers=HTTP_HEADERS, timeout=25, max_bytes=5 * 1024 * 1024)
         if resp.status_code in (401, 403, 406, 429, 503):
             fetch_err = requests.HTTPError(f"{resp.status_code} blocked direct fetch for {url}")
         else:
@@ -1502,7 +1507,7 @@ def _check_url_live(url: str, timeout: int = 6) -> bool:
         if r.status_code in (404, 410):
             return False
         if r.status_code in (403, 405) or r.status_code >= 500:
-            rg = requests.get(url, allow_redirects=True, timeout=timeout, stream=True, headers=headers)
+            rg = safe_get(url, headers=headers, timeout=timeout, max_bytes=2 * 1024 * 1024)
             status = rg.status_code
             rg.close()
             return status not in (404, 410) and status < 500
@@ -1540,7 +1545,7 @@ def _links_back_to_article(cand_url: str, article_url: str) -> bool:
         return False
     art_path = urlparse(art_clean).path.rstrip("/")
     try:
-        resp = requests.get(cand_url, headers=HTTP_HEADERS, timeout=8, allow_redirects=True)
+        resp = safe_get(cand_url, headers=HTTP_HEADERS, timeout=8, max_bytes=2 * 1024 * 1024)
         if resp.status_code >= 400 or "html" not in resp.headers.get("Content-Type", "").lower():
             return False
         body = resp.text.lower()
@@ -2162,7 +2167,7 @@ def fetch_rss_candidates(seen_urls: Set[str], max_candidates: int = 20) -> List[
     for feed_url in RSS_FEEDS:
         items: List[str] = []
         try:
-            r = requests.get(feed_url, headers=HTTP_HEADERS, timeout=15)
+            r = safe_get(feed_url, headers=HTTP_HEADERS, timeout=15, max_bytes=2 * 1024 * 1024)
             if r.status_code != 200:
                 continue
             root = ET.fromstring(r.content)

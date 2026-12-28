@@ -1,1 +1,11 @@
 .DS_Store
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.env
+.env.*
+*.log
+/tmp/
+node_modules/
+.wrangler/

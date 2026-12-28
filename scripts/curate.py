@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the decisions made on the page (run by .github/workflows/curate.yml). Reads ACTIONS, a JSON list."""
+"""Apply curation decisions made on the page (run by .github/workflows/curate.yml)."""
 import json
 import os
 import sys
@@ -14,29 +14,35 @@ def gemini():
     try:
         from google import genai
         from google.genai import types
-        import run_teardown as rt
+        import gemini_json
 
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=60_000))
+        client = genai.Client(
+            api_key=os.environ["GEMINI_API_KEY"],
+            http_options=types.HttpOptions(timeout=60_000),
+        )
     except Exception as exc:
         print(f"[Curate] Gemini unavailable ({exc}); saving without a tidy-up.")
         return None
-    return lambda prompt: rt.ask_json(client, prompt)
+    return lambda prompt: gemini_json.ask_json(client, prompt)
 
 
 def main() -> int:
     actions = json.loads(os.environ.get("ACTIONS") or "[]")
     lib = library.load()
     ask = gemini() if any(a.get("do") == "submit" and not a.get("into") for a in actions) else None
+    applied = 0
     failed = 0
     for i, action in enumerate(actions, 1):
         what = action.get("do")
         try:
             print(f"[Curate] {i}/{len(actions)} {what}: {library.apply(lib, action, ask)}")
+            applied += 1
         except ValueError as exc:
             failed += 1
             print(f"[Curate] {i}/{len(actions)} {what}: NOT APPLIED, {exc}")
-    library.save(lib)
-    library.rerender(lib, library.DEFAULT_LIBRARY.parent.parent)
+    if applied:
+        library.save(lib)
+        library.rerender(lib, library.DEFAULT_LIBRARY.parent.parent)
     return 1 if failed else 0
 
 

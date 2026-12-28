@@ -112,9 +112,11 @@ def fetch_text(url: str, headers: Dict[str, str], find_container: Callable) -> s
     import requests
     from bs4 import BeautifulSoup
 
+    from safe_http import UnsafeUrlError, safe_get
+
     try:
-        resp = requests.get(_raw_form(url), headers=headers, timeout=15)
-    except requests.RequestException:
+        resp = safe_get(_raw_form(url), headers=headers, timeout=15, max_bytes=2 * 1024 * 1024)
+    except (requests.RequestException, UnsafeUrlError):
         return ""
     ctype = resp.headers.get("Content-Type", "").lower()
     if resp.status_code != 200 or not any(t in ctype for t in ("html", "text/", "json")):
