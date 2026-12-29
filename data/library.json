@@ -123,6 +123,20 @@
       "idea": "Managed applications invoke native extension modules to access low-level operating system interfaces and hardware features.",
       "question": "Does the application bridge into native code to access restricted system properties?",
       "status": "proposed"
+    },
+    "unchecked-revocation-state-on-token-refresh": {
+      "name": "Unchecked Revocation State on Token Refresh",
+      "nickname": "Revocation Amnesia",
+      "idea": "Long-lived credentials often bypass membership or authorization checks that are only enforced during initial login.",
+      "question": "Does every renewal or token exchange re-verify the active permissions and revocation status of the user and client?",
+      "status": "proposed"
+    },
+    "session-mismatch-via-browser-caching": {
+      "name": "Session Mismatch via Browser Caching",
+      "nickname": "Cached Authorization State",
+      "idea": "Caching dynamic authorization pages allows pre-evaluated decisions to execute against newly swapped user sessions.",
+      "question": "Are sensitive authorization pages protected against aggressive caching and history replay across different user sessions?",
+      "status": "proposed"
     }
   },
   "moves": {
@@ -1348,6 +1362,152 @@
       ],
       "links_read": [
         "https://github.com/LiteLoaderCC/LiteloaderCC/blob/main/docs/device-check-umber-finch-conclusions.md"
+      ]
+    },
+    "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/": {
+      "title": "Lesser-Known Ways to Break OAuth Flows",
+      "url": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+      "path": "teardowns/2026-12-29-lesser-known-ways-to-break-oauth-flows.md",
+      "date": "2026-12-29",
+      "findings": [
+        {
+          "title": "Loopback Redirect Host Abuse",
+          "what_happened": "An attacker registers a loopback port or abandoned local development host that was left enabled in a production OAuth client. They listen on that port via a local application or malicious package to intercept authorization tokens directly from redirect responses.",
+          "broken_assumption": "The system assumed that loopback interfaces and development ports are isolated or safely restricted to the legitimate developer.",
+          "primitive": "shared-space",
+          "how_found": [
+            {
+              "step": "Take a real authorization request from the target.",
+              "quote": "GET /o/oauth2/v2/auth?gsiwebsdk=3&client_id=1337-example.apps.googleusercontent.com&scope=openid+profile+email&redirect_uri=http://localhost:1002/oauth/callback&prompt=consent&access_type=offline&response_type=code&include_granted_scopes=true&enable_granular_consent=true&service=lso&o2v=2&ddm=0&flowName=GeneralOAuthFlow HTTP/2 Host: accounts.google.com",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Send it with a redirect URI you know is valid.",
+              "quote": "Send it with a redirect URI you know is valid. A consent page or a clean redirect gives you an accepted baseline.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Replace the hostname with a junk value.",
+              "quote": "Replace the hostname with a junk value. Google returns Error 400: redirect_uri_mismatch.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Try loopback addresses and common development ports in the redirect_uri parameter.",
+              "quote": "Try loopback addresses and common development ports in the redirect_uri parameter: redirect_uri=http://localhost:1002/oauth/callback redirect_uri=http://127.0.0.1:3000/oauth/callback Other ports worth checking include 8000, 8080, and 9000.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Keep the pathname from the original redirect URI.",
+              "quote": "Keep the pathname from the original redirect URI. The provider checks that too.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Check whether you can actually receive that callback if a candidate URL reaches the consent page or produces a clean redirect.",
+              "quote": "If a candidate URL reaches the consent page or produces a clean redirect instead of redirect_uri_mismatch, check whether you can actually receive that callback.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "replay-outside-ui",
+            "change-one-input"
+          ],
+          "evidence": "If an attacker can run an app on that device and listen on the registered port, they can receive the redirect."
+        },
+        {
+          "title": "Parameter Pollution in Code Exchange",
+          "what_happened": "A server-side backend extracts code parameters from a callback URL after decoding them, then concatenates them directly into a URL-encoded request body. An attacker injects encoded separators and alternate parameters inside the code value, overwriting vital fields like client credentials during the provider exchange.",
+          "broken_assumption": "The system assumed that authorization codes received from callbacks only ever contain safe scalar characters.",
+          "primitive": "data-as-command",
+          "how_found": [
+            {
+              "step": "Inspect backend OAuth implementation code where callback parameters are processed and sent in backend requests.",
+              "quote": "While reading its backend code, one line caught my attention: it took the code from the callback URL and added it straight to the request sent to the provider.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "change-one-input"
+          ],
+          "evidence": "If the callback contains %26, the value in `code` contains a real &. The backend then adds it to the request without encoding it again."
+        },
+        {
+          "title": "Stale Refresh Token Survival",
+          "what_happened": "An organization revokes a user's access or a user revokes an application client, successfully blocking new logins and active access tokens. However, previously issued refresh tokens continue to be accepted by the token endpoint to provision fresh access tokens.",
+          "broken_assumption": "The system assumed that invalidating a session or revoking app consent automatically invalidates all descendant refresh tokens.",
+          "primitive": "unchecked-revocation-state-on-token-refresh",
+          "how_found": [
+            {
+              "step": "Test refresh tokens after removing access via allowed lists or client revocation.",
+              "quote": "Start with a refresh token issued while access is allowed. Then remove access the normal way: take the employee off the allowed list, or have the user revoke the OAuth client in their account settings.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Attempt to use the old refresh token against the token endpoint.",
+              "quote": "POST /oauth/token HTTP/1.1 Host: authorization-server.example Content-Type: application/x-www-form-urlencoded grant_type=refresh_token&refresh_token=OLD_REFRESH_TOKEN&client_id=CLIENT_ID&client_secret=CLIENT_SECRET",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "replay-outside-ui"
+          ],
+          "evidence": "What I noticed is that some platforms check whether a user is allowed to sign in, then skip that check for the refresh token."
+        },
+        {
+          "title": "Browser Cache Consent Bypass",
+          "what_happened": "An attacker loads an OAuth consent page while signed into their own pre-approved account, populating the browser cache with an automated approval script. By manipulating browser history and swapping user sessions, the cached page executes under a victim session and auto-submits consent without user interaction.",
+          "broken_assumption": "The system assumed that browser-cached HTML pages cannot be re-executed under a completely different security context.",
+          "primitive": "session-mismatch-via-browser-caching",
+          "how_found": [
+            {
+              "step": "Sign the victim into the provider using your account via login CSRF and open the authorization request.",
+              "quote": "I started by using login CSRF to temporarily sign the victim’s browser into the provider with my account. With that session active, I opened the authorization request for my OAuth client.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Initiate another authentication flow through another provider where the victim has an active session to switch back the session.",
+              "quote": "I started another authentication flow through another OAuth provider where the victim still had an active session. The browser was now signed in as the victim, with the old consent page prepared for my account still in its history.",
+              "source": "https://rafaxlabs.com/articles/lesser-known-ways-to-break-oauth-flows/",
+              "checked": true
+            },
+            {
+              "step": "Return to the cached consent page using history navigation.",
+              "quote": "",
+              "source": "",
+              "checked": false
+            }
+          ],
+          "moves": [
+            "replay-outside-ui"
+          ],
+          "evidence": "The cached response would still contain `const consentApproved = true` from my account, while the approval request would carry the victim’s session."
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://portswigger.net/web-security/oauth",
+          "label": "this introduction to OAuth",
+          "why": "Provides foundational concepts and definitions of standard OAuth 2.0 grant types and core authentication flows."
+        },
+        {
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/Navigator/registerProtocolHandler",
+          "label": "navigator.registerProtocolHandler",
+          "why": "Explains the technical specification and security requirements for registering custom protocol handlers in web browsers."
+        }
+      ],
+      "links_read": [
+        "https://portswigger.net/web-security/oauth",
+        "https://developer.mozilla.org/en-US/docs/Web/API/Navigator/registerProtocolHandler"
       ]
     }
   },

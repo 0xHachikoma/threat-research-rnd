@@ -34,5 +34,6 @@ Valence is **manual-only**. Automated RSS polling, round-robin feeds, cron sched
 ## Teardown Index
 
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-29** · [Lesser-Known Ways to Break OAuth Flows](teardowns/2026-12-29-lesser-known-ways-to-break-oauth-flows.md) · ~15 min · 0 docs
 - [ ] **2026-12-29** · [pyxcp Supply Chain Compromise Uncovers Widespread Malware Distribution Across GitHub](teardowns/2026-12-29-pyxcp-supply-chain-compromise-uncovers-widesprea.md) · ~13 min · 0 docs
 - [ ] **2026-12-29** · [Umber Finch 🐦](teardowns/2026-12-29-umber-finch.md) · ~9 min · 0 docs
