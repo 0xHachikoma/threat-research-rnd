@@ -2185,7 +2185,7 @@ Fix formatting and remove duplicates without deleting unique technical facts, ev
 
 Checklist:
 1. Code formatting: Convert bare shell commands, environment variable assignments, JSON/YAML snippets, file paths, or multi-line code mistakenly left as plain text/bullets into properly fenced code blocks with language tags (bash, python, json, yaml, text). Keep short inline identifiers inside single backticks.
-2. Deduplication: Remove any duplicate paragraphs, duplicate headings, leftover "### Key Terms Glossary" sections, or Analyst Notes (> **Analyst Notes...**) that merely restate the exact sentence immediately above them without adding a new insight or mechanism.
+2. Deduplication: Remove any duplicate paragraphs, duplicate headings, or leftover "### Key Terms Glossary" sections. NEVER remove or shorten any Analyst Notes (> **Analyst Notes...**) or Reader Clarifications (> **Q:**) blockquotes.
 3. Alignment & rhythm: Fix broken Markdown lists/tables, ensure clean blank lines around headings/fences/blockquotes, and keep heading hierarchy consistent (## for main sections, ### for subsections).
 4. Strict preservation: Never invent facts, never change code bytes, never drop image links (![...](...)), never drop [0]/[1] citations, and preserve the "## Case Card" section verbatim.
 
@@ -2217,6 +2217,11 @@ Draft Markdown:
             return assembled_md
     if "## Case Card" in assembled_md and "## Case Card" not in polished:
         print("[Stage 7] Editor dropped Case Card section; keeping original.")
+        return assembled_md
+    orig_notes = len(re.findall(r"Analyst Notes", assembled_md, flags=re.I))
+    new_notes = len(re.findall(r"Analyst Notes", polished, flags=re.I))
+    if new_notes < orig_notes:
+        print(f"[Stage 7] Editor dropped Analyst Notes ({new_notes} < {orig_notes}); keeping original.")
         return assembled_md
 
     return strip_unverified_links(polished, allowed_urls) + "\n"

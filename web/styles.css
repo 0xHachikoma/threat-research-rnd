@@ -1600,3 +1600,79 @@
         opacity: 1;
       }
     }
+
+
+/* Real Mobile Top Bar Collapse & .mobile-jump Fix */
+.mobile-only { display: none; }
+.mobile-menu {
+  display: none;
+  position: fixed;
+  top: 48px;
+  right: 12px;
+  z-index: 60;
+  width: 215px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.mobile-menu.open { display: flex; flex-direction: column; gap: 2px; }
+.mobile-menu button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  text-align: left;
+}
+.mobile-menu button:active, .mobile-menu button:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+.mobile-menu .mm-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+body:not(.view-article) .mobile-menu .article-only { display: none; }
+
+@media (max-width: 600px) {
+  .mobile-only { display: inline-flex; align-items: center; justify-content: center; }
+  /* Keep top bar strictly clean: Logo + Notes toggle + overflow menu */
+  .hud-right {
+    overflow: visible;
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+  #cmdSearchBtn,
+  #adminBtn,
+  #artifactsBtn,
+  #pinsBtn,
+  #themeBtn,
+  #sizeBtn,
+  #helpBtn {
+    display: none !important;
+  }
+  /* Dock actual .mobile-jump pill cleanly with lower visual weight */
+  .mobile-jump {
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 5px 10px;
+    font-size: 11px;
+    opacity: 0.72;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .mobile-jump:active { opacity: 1; }
+}
+
+/* Prevent orphan arrow wrap inside Orbitals link rows */
+.orb-link-row a, .orb-case-link { white-space: normal; }
+.orb-arrow { white-space: nowrap; flex-shrink: 0; }

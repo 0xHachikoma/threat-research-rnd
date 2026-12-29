@@ -187,14 +187,17 @@ class TestRunTeardownReal(unittest.TestCase):
         self.assertIn("Do NOT include any Key Terms Glossary", src)
 
     def test_stage_7_editorial_polish_safety_guards(self):
-        orig = "## Title\n\nParagraph one with enough words to test safety.\n\n![fig](https://example.com/a.png)\n\n## Case Card\n- item"
+        orig = "## Title\n\nParagraph one with enough words to test safety.\n\n> **Analyst Notes (Under the Hood):** Keep me safe.\n\n![fig](https://example.com/a.png)\n\n## Case Card\n- item"
         # Truncated reply should fall back to orig
         orig_call = rt.call_gemini
         try:
             rt.call_gemini = lambda *a, **kw: "too short"
             self.assertEqual(rt.stage_7_editorial_polish(None, orig, set()), orig)
             # Dropped image should fall back to orig
-            rt.call_gemini = lambda *a, **kw: "## Title\n\nParagraph one with enough words to test safety and more padding text.\n\n## Case Card\n- item"
+            rt.call_gemini = lambda *a, **kw: "## Title\n\nParagraph one with enough words to test safety and extra padding words.\n\n> **Analyst Notes (Under the Hood):** Keep me safe.\n\n## Case Card\n- item"
+            self.assertEqual(rt.stage_7_editorial_polish(None, orig, set()), orig)
+            # Dropped Analyst Notes should fall back to orig
+            rt.call_gemini = lambda *a, **kw: "## Title\n\nParagraph one with enough words to test safety and extra padding words and more padding text.\n\n![fig](https://example.com/a.png)\n\n## Case Card\n- item"
             self.assertEqual(rt.stage_7_editorial_polish(None, orig, set()), orig)
         finally:
             rt.call_gemini = orig_call

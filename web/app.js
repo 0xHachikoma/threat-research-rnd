@@ -2072,3 +2072,55 @@ let lang = m ? m[1].toLowerCase() : "";
     }
   }
   init();
+
+
+// Mobile overflow menu wiring (keeps all core features reachable without header clutter)
+(function initMobileMenu() {
+  const btn = document.getElementById("mobileMenuBtn");
+  const menu = document.getElementById("mobileMenu");
+  if (!btn || !menu) return;
+
+  function syncMenuMeta() {
+    const ac = document.getElementById("artifactCount");
+    const pc = document.getElementById("pinCount");
+    const mmA = document.getElementById("mmArtifactCount");
+    const mmP = document.getElementById("mmPinCount");
+    const mmT = document.getElementById("mmThemeLabel");
+    if (ac && mmA) mmA.textContent = ac.textContent || "0";
+    if (pc && mmP) mmP.textContent = pc.textContent || "0";
+    if (mmT) mmT.textContent = document.documentElement.getAttribute("data-theme") || "dark";
+  }
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    syncMenuMeta();
+    const isOpen = menu.classList.toggle("open");
+    btn.setAttribute("aria-expanded", String(isOpen));
+  });
+
+  menu.addEventListener("click", (e) => {
+    const target = e.target.closest("button[data-action]");
+    if (!target) return;
+    const act = target.dataset.action;
+    menu.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
+    const map = {
+      search: "cmdSearchBtn",
+      artifacts: "artifactsBtn",
+      pins: "pinsBtn",
+      theme: "themeBtn",
+      size: "sizeBtn",
+      admin: "adminBtn",
+      help: "helpBtn",
+    };
+    const orig = document.getElementById(map[act]);
+    if (orig) orig.click();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!menu.contains(e.target) && e.target !== btn) {
+      menu.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+    }
+  });
+})();

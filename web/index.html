@@ -42,10 +42,21 @@
       <button class="hud-btn icon-only hide-mobile" id="sizeBtn" type="button" title="Cycle text size (S)">A±</button>
       <button class="hud-btn icon-only" id="themeBtn" type="button" title="Cycle Dark / Light / Sepia (T)">◐</button>
       <button class="hud-btn icon-only hide-mobile" id="helpBtn" type="button" title="Keyboard shortcuts (?)">?</button>
+      <button class="hud-btn icon-only mobile-only" id="mobileMenuBtn" type="button" title="Menu" aria-label="Menu" aria-expanded="false">⋯</button>
     </div>
   </div>
   <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
 </header>
+
+<div class="mobile-menu" id="mobileMenu" role="menu">
+  <button type="button" data-action="search"><span>Search articles</span><span class="mm-meta">⌘K</span></button>
+  <button type="button" data-action="artifacts" class="article-only"><span>Artifacts</span><span class="mm-meta" id="mmArtifactCount">0</span></button>
+  <button type="button" data-action="pins" class="article-only"><span>Pins</span><span class="mm-meta" id="mmPinCount">0</span></button>
+  <button type="button" data-action="theme"><span>Theme</span><span class="mm-meta" id="mmThemeLabel">dark</span></button>
+  <button type="button" data-action="size"><span>Text size</span><span class="mm-meta">A±</span></button>
+  <button type="button" data-action="admin"><span>Admin / Submit</span><span class="mm-meta">key</span></button>
+  <button type="button" data-action="help"><span>Shortcuts</span><span class="mm-meta">?</span></button>
+</div>
 
 <main class="container">
   <div class="drawer" id="drawer">
@@ -103,7 +114,7 @@
 <!-- Lightbox -->
 <div class="overlay" id="lightbox">
   <div class="modal-card wide">
-    <div class="modal-title"><span id="lightboxCaption">Figure</span><span style="cursor:pointer" id="closeLightbox">ESC ✕</span></div>
+    <div class="modal-title"><span id="lightboxCaption">Figure</span><span style="cursor:pointer" id="closeLightbox">ESC &times;</span></div>
     <img id="lightboxImg" alt="" referrerpolicy="no-referrer" />
   </div>
 </div>
@@ -111,7 +122,7 @@
 <!-- Hunt Rule Starter Modal -->
 <div class="overlay" id="ruleModal">
   <div class="modal-card">
-    <div class="modal-title"><span>Hunt Rule Starter</span><span style="cursor:pointer" id="closeRule">ESC ✕</span></div>
+    <div class="modal-title"><span>Hunt Rule Starter</span><span style="cursor:pointer" id="closeRule">ESC &times;</span></div>
     <div style="display:flex; gap:6px; margin-bottom:10px;">
       <button class="hud-btn notes-pill" data-fmt="sigma" type="button">Sigma</button>
       <button class="hud-btn" data-fmt="kql" type="button">KQL</button>
@@ -128,7 +139,7 @@
 <!-- Keyboard Shortcuts Modal -->
 <div class="overlay" id="helpModal">
   <div class="modal-card">
-    <div class="modal-title"><span>Keyboard Shortcuts</span><span style="cursor:pointer" id="closeHelp">ESC ✕</span></div>
+    <div class="modal-title"><span>Keyboard Shortcuts</span><span style="cursor:pointer" id="closeHelp">ESC &times;</span></div>
     <div class="shortcut-row"><span>Toggle Analyst Notes</span><kbd>N</kbd></div>
     <div class="shortcut-row"><span>Open Artifacts Drawer</span><kbd>E</kbd></div>
     <div class="shortcut-row"><span>Open Pinned Highlights</span><kbd>P</kbd></div>
@@ -142,7 +153,7 @@
 <!-- Mobile Jump Sheet -->
 <div class="overlay" id="jumpSheet">
   <div class="modal-card">
-    <div class="modal-title"><span>Jump to Section</span><span style="cursor:pointer" id="closeJump">✕</span></div>
+    <div class="modal-title"><span>Jump to Section</span><span style="cursor:pointer" id="closeJump">&times;</span></div>
     <div id="jumpList"></div>
   </div>
 </div>
