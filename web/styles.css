@@ -1651,24 +1651,32 @@ body:not(.view-article) .mobile-menu .article-only { display: none; }
     flex: 0 0 auto;
     gap: 6px;
   }
-  #cmdSearchBtn,
-  #adminBtn,
+  /* Always hide secondary items on mobile (reachable via overflow menu) */
   #artifactsBtn,
   #pinsBtn,
-  #themeBtn,
   #sizeBtn,
   #helpBtn {
     display: none !important;
   }
-  /* Dock actual .mobile-jump pill cleanly with lower visual weight */
+  /* Inside a teardown: keep ONLY Notes + Theme + overflow menu */
+  body.view-article #cmdSearchBtn,
+  body.view-article #adminBtn {
+    display: none !important;
+  }
+  /* On front page/list: show Search + Submit(key) + Theme + overflow menu */
+  body:not(.view-article) #cmdSearchBtn,
+  body:not(.view-article) #adminBtn,
+  #themeBtn {
+    display: inline-flex !important;
+  }
+  /* Flat clean Jump pill: no § symbol, no black shadow */
   .mobile-jump {
     right: 12px;
     bottom: max(12px, env(safe-area-inset-bottom));
-    padding: 5px 10px;
+    padding: 5px 11px;
     font-size: 11px;
-    opacity: 0.72;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    box-shadow: none;
+    opacity: 0.96;
   }
   .mobile-jump:active { opacity: 1; }
 }
