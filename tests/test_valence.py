@@ -1,5 +1,9 @@
 import http.server
+import shutil
+import ssl
+import subprocess
 import sys
+import tempfile
 import threading
 import types
 import unittest
@@ -96,6 +100,62 @@ class TestSafeHttp(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl binary not available")
+    def test_pinned_adapter_https_sni_and_cert_verification(self):
+        fake_host = "pinned-tls.invalid"
+        captured_sni = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cert_path = Path(tmpdir) / "cert.pem"
+            key_path = Path(tmpdir) / "key.pem"
+            subprocess.run(
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    str(key_path),
+                    "-out",
+                    str(cert_path),
+                    "-days",
+                    "1",
+                    "-subj",
+                    f"/CN={fake_host}",
+                    "-addext",
+                    f"subjectAltName=DNS:{fake_host}",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+
+            def _record_sni(_ssl_sock, server_name, _ctx):
+                captured_sni.append(server_name)
+
+            ctx.sni_callback = _record_sni
+
+            server = http.server.HTTPServer(("127.0.0.1", 0), _EchoHostHandler)
+            server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                session = requests.Session()
+                session.mount("https://", safe_http._PinnedIPAdapter(fake_host, ["127.0.0.1"]))
+                resp = session.get(f"https://{fake_host}:{port}/tls-ok", verify=str(cert_path), timeout=5)
+                session.close()
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.text, f"pinned-ok:{fake_host}:{port}")
+                self.assertEqual(captured_sni, [fake_host])
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 @unittest.skipUnless(HAS_RT, "run_teardown optional scraper deps not installed")
