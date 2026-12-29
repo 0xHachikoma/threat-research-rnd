@@ -91,7 +91,6 @@ class TestSafeHttp(unittest.TestCase):
         try:
             session = requests.Session()
             fake_host = "failover.invalid"
-            # First IP is unreachable loopback alias; second IP serves the real response
             session.mount("http://", safe_http._PinnedIPAdapter(fake_host, ["127.0.0.2", "127.0.0.1"]))
             resp = session.get(f"http://{fake_host}:{port}/ok", timeout=5)
             session.close()
@@ -174,6 +173,12 @@ class TestRunTeardownReal(unittest.TestCase):
     def test_dead_functions_removed(self):
         for name in ("normalize_broken_fences", "has_broken_fence", "fetch_latest_rss_candidate"):
             self.assertFalse(hasattr(rt, name), f"{name} should be removed")
+
+    def test_automated_discovery_removed(self):
+        self.assertFalse(hasattr(rt, "RSS_FEEDS"))
+        self.assertFalse(hasattr(rt, "fetch_rss_candidates"))
+        self.assertFalse(hasattr(rt, "is_article_too_old"))
+        self.assertFalse(hasattr(rt, "MAX_ARTICLE_AGE_DAYS"))
 
 
 if __name__ == "__main__":

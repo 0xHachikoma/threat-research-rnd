@@ -24,7 +24,6 @@ import os
 import re
 import sys
 import time
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -87,23 +86,6 @@ HTTP_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 }
 
-RSS_FEEDS: List[str] = [
-    "https://www.wiz.io/blog/tag/research/rss",
-    "https://blog.trailofbits.com/feed/",
-    "https://embracethered.com/blog/index.xml",
-    "https://socket.dev/api/blog/feed.atom",
-    "https://feeds.feedburner.com/threatintelligence/pvexyqv7v0v",
-    "https://objective-see.com/rss.xml",
-    "https://blog.sekoia.io/feed/",
-    "https://unit42.paloaltonetworks.com/feed/",
-    "https://www.huntress.com/blog/rss.xml",
-    "https://redcanary.com/blog/feed/",
-    "https://portswigger.net/research/rss",
-    "https://labs.watchtowr.com/rss/",
-    "https://blog.assetnote.io/feed.xml",
-    "https://googleprojectzero.blogspot.com/feeds/posts/default?alt=rss",
-    "https://thedfirreport.com/feed/",
-]
 
 # Authoritative documentation domains (no bare github.com to avoid random repos)
 PREFERRED_TAVILY_DOMAINS: Tuple[str, ...] = (
@@ -2031,7 +2013,6 @@ def save_seen_urls(urls: List[str]) -> None:
     STATE_FILE.write_text(json.dumps(sorted(set(urls)), indent=2) + "\n", encoding="utf-8")
 
 
-MAX_CANDIDATES_PER_RUN = 8
 
 _TECH_ARTIFACT_RE = re.compile(
     r"(?i)("
@@ -2146,48 +2127,6 @@ Return ONLY valid JSON:
         return True, "gate-fallback", 6, f"Passed deterministic check (code={code_blocks}, artifacts={artifact_hits})."
 
 
-def fetch_rss_candidates(seen_urls: Set[str], max_candidates: int = 20) -> List[str]:
-    """Collect unseen URLs round-robin across RSS_FEEDS so runs rotate through different blogs."""
-    per_feed: List[List[str]] = []
-    for feed_url in RSS_FEEDS:
-        items: List[str] = []
-        try:
-            r = safe_get(feed_url, headers=HTTP_HEADERS, timeout=15, max_bytes=2 * 1024 * 1024)
-            if r.status_code != 200:
-                continue
-            root = ET.fromstring(r.content)
-            for item in root.findall(".//item"):
-                link = item.findtext("link")
-                if link and link.strip() and link.strip() not in seen_urls:
-                    items.append(link.strip())
-            for entry in root.findall(".//{http://www.w3.org/2005/Atom}entry"):
-                link_el = entry.find("{http://www.w3.org/2005/Atom}link")
-                href = link_el.get("href") if link_el is not None else None
-                if href and href.strip() and href.strip() not in seen_urls:
-                    items.append(href.strip())
-        except Exception:
-            continue
-        if items:
-            per_feed.append(items)
-
-    interleaved: List[str] = []
-    seen_batch: Set[str] = set()
-    idx = 0
-    while len(interleaved) < max_candidates:
-        added = False
-        for feed_items in per_feed:
-            if idx < len(feed_items):
-                url = feed_items[idx]
-                if url not in seen_batch:
-                    seen_batch.add(url)
-                    interleaved.append(url)
-                    added = True
-                    if len(interleaved) >= max_candidates:
-                        break
-        if not added:
-            break
-        idx += 1
-    return interleaved
 
 
 
@@ -2450,59 +2389,21 @@ Sections:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Threat Research Teardown Pipeline v8")
+    parser = argparse.ArgumentParser(description="Valence Threat Research Teardown Pipeline (manual-only)")
     parser.add_argument("--local", help="Run locally on a single URL without touching repo files.")
     parser.add_argument("--out", default="/tmp/teardown_v7.md", help="Output path for --local mode.")
     parser.add_argument("--sync-readme", action="store_true", help="Prune dead teardown links from README.md and exit.")
     args = parser.parse_args()
-
     if args.sync_readme:
         prune_readme_index()
         return 0
-
     if args.local:
         return run_pipeline(args.local.strip(), local_out=Path(args.out))
-
     manual_url = os.environ.get("MANUAL_URL", "").strip()
-    if manual_url:
-        return run_pipeline(manual_url)
-
-    seen_list = load_seen_urls()
-    seen_set = set(seen_list)
-    cited = library.queue(library.load(DATA_DIR / "library.json"), seen_set)[:2]
-    feeds = fetch_rss_candidates(seen_set, max_candidates=MAX_CANDIDATES_PER_RUN)
-    candidates = cited + [u for u in feeds if u not in cited]
-    if not candidates:
-        print("[INFO] No unseen RSS candidate found.")
-        return 0
-
-    failed = 0
-    for attempt, candidate in enumerate(candidates, 1):
-        print(f"[RSS] Candidate {attempt}/{len(candidates)}: {candidate}")
-        try:
-            rc = run_pipeline(candidate, strict_gate=True)
-        except requests.RequestException as exc:
-            print(f"[RSS] Could not fetch ({exc}); skipping for good.")
-            rc = 2
-        except Exception as exc:
-            if "Daily free-tier quota" in str(exc):
-                raise
-            print(f"[RSS] Failed ({exc}); trying the next candidate.")
-            rc = 1
-        if rc == 0:
-            return 0
-        if rc == 2:
-            print(f"[RSS] Marking rejected/empty URL as seen: {candidate}")
-            seen_list.append(candidate)
-            save_seen_urls(seen_list)
-        else:
-            failed += 1
-
-    if failed:
-        print(f"[ERROR] Nothing published and {failed} candidate(s) errored; check the API keys and quota.")
+    if not manual_url:
+        print("[ERROR] MANUAL_URL is required. Automated RSS and citation-queue discovery have been removed.")
         return 1
-    print(f"[INFO] Checked {len(candidates)} candidate(s); none passed Stage 0.5 depth gate.")
-    return 0
+    return run_pipeline(manual_url)
 
 
 if __name__ == "__main__":

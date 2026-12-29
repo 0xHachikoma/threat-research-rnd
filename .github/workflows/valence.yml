@@ -5,13 +5,11 @@ concurrency:
   cancel-in-progress: false
 
 on:
-  schedule:
-    - cron: '30 17 * * 1,3'
   workflow_dispatch:
     inputs:
       manual_url:
-        description: 'Optional article URL(s) to force-teardown, whitespace/newline separated (skips RSS)'
-        required: false
+        description: 'Article URL(s) to teardown, whitespace/newline separated'
+        required: true
         type: string
 
 jobs:

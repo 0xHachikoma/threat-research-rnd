@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Run teardown pipeline (scheduled RSS or MANUAL_URLS) and commit/push in one place."""
-import datetime
+"""Run manual teardown pipeline for MANUAL_URLS and commit/push in one place."""
 import os
 import re
 import subprocess
@@ -34,11 +33,8 @@ def commit_and_push(label: str) -> bool:
 def main() -> int:
     raw = os.environ.get("MANUAL_URLS", "").strip()
     if not raw:
-        rc = subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], check=False).returncode
-        if rc != 0:
-            return rc
-        today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-        return 0 if commit_and_push(today) else 1
+        print("[ERROR] MANUAL_URLS is empty. Automated discovery has been removed; submit URL(s) manually.", flush=True)
+        return 1
     urls = [u.strip() for u in re.split(r"\s+", raw) if u.strip()]
     failed = 0
     push_failed = 0
