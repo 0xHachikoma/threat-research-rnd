@@ -1,18 +1,22 @@
+import http.server
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
+
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import safe_http
 
-# Stub optional heavy deps only when absent (e.g. lightweight curate.yml CI job)
+# Stub only missing optional third-party scraper modules (never catch SyntaxError/NameError!)
 for mod_name in ("google", "google.genai", "google.genai.types", "tavily", "readability"):
     if mod_name not in sys.modules:
         try:
             __import__(mod_name)
-        except Exception:
+        except ModuleNotFoundError:
             stub = types.ModuleType(mod_name)
             if mod_name == "google.genai":
                 stub.Client = object
@@ -25,18 +29,25 @@ for mod_name in ("google", "google.genai", "google.genai.types", "tavily", "read
                 stub.Document = object
             sys.modules[mod_name] = stub
 
-if "requests" not in sys.modules:
-    try:
-        __import__("requests")
-    except Exception:
-        pass
-
 try:
     import run_teardown as rt
     HAS_RT = True
-except Exception:
+except ModuleNotFoundError:
     rt = None
     HAS_RT = False
+
+
+class _EchoHostHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        host_hdr = self.headers.get("Host", "")
+        body = f"pinned-ok:{host_hdr}".encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        return
 
 
 class TestSafeHttp(unittest.TestCase):
@@ -52,12 +63,26 @@ class TestSafeHttp(unittest.TestCase):
             with self.assertRaises(safe_http.UnsafeUrlError, msg=bad):
                 safe_http.resolve_public_ip(bad)
 
-    def test_pinned_adapter_wraps_create_connection(self):
-        adapter = safe_http._PinnedIPAdapter("example.com", "93.184.216.34")
-        self.assertIn("_create_connection", adapter.poolmanager.connection_pool_kw)
+    def test_pinned_adapter_real_socket_round_trip(self):
+        server = http.server.HTTPServer(("127.0.0.1", 0), _EchoHostHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            session = requests.Session()
+            # Non-existent domain proves urllib3 connected directly to pinned 127.0.0.1 without DNS
+            fake_host = "no-such-domain.invalid"
+            session.mount("http://", safe_http._PinnedIPAdapter(fake_host, "127.0.0.1"))
+            resp = session.get(f"http://{fake_host}:{port}/check", timeout=5)
+            session.close()
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.text, f"pinned-ok:{fake_host}:{port}")
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
-@unittest.skipUnless(HAS_RT, "run_teardown optional scraper deps not installed in this job")
+@unittest.skipUnless(HAS_RT, "run_teardown optional scraper deps not installed")
 class TestRunTeardownReal(unittest.TestCase):
     def test_strip_stray_cjk_preserves_code_indentation(self):
         sample = "* 柏 **Why**\n\n```python\ndef f():\n    return 1\n```\n  - nested"

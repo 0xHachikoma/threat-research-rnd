@@ -1,8 +1,9 @@
 """SSRF-safe, DNS-pinned, size-capped HTTP helper for external fetches.
 
 Eliminates DNS-rebinding TOCTOU by resolving DNS once, rejecting any non-global IP,
-and pinning the urllib3 TCP connection directly to the validated IP address while
-preserving the original hostname for the HTTP Host header and TLS SNI verification.
+and subclassing urllib3 HTTPConnection / HTTPSConnection to override _new_conn() so
+the TCP socket connects strictly to the validated IP while preserving the original
+hostname for the HTTP Host header and TLS SNI verification.
 """
 import ipaddress
 import socket
@@ -11,6 +12,9 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.poolmanager import PoolManager
 from urllib3.util import connection as urllib3_conn
 
 DEFAULT_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -54,30 +58,48 @@ def validate_public_url(url: str) -> str:
     return url
 
 
+def _make_pinned_conn_cls(base_cls, target_host: str, pinned_ip: str):
+    class _PinnedConn(base_cls):
+        def _new_conn(self):
+            connect_host = pinned_ip if self.host.lower() == target_host else self.host
+            extra_kw = {}
+            if self.source_address:
+                extra_kw["source_address"] = self.source_address
+            if self.socket_options:
+                extra_kw["socket_options"] = self.socket_options
+            return urllib3_conn.create_connection(
+                (connect_host, self.port),
+                self.timeout,
+                **extra_kw,
+            )
+
+    return _PinnedConn
+
+
 class _PinnedIPAdapter(HTTPAdapter):
-    """HTTPAdapter that connects directly to a pre-validated IP (no second DNS lookup)."""
+    """HTTPAdapter using real urllib3 ConnectionCls._new_conn() IP pinning."""
 
     def __init__(self, host: str, pinned_ip: str, **kwargs):
         self._target_host = host.lower()
         self._pinned_ip = pinned_ip
         super().__init__(**kwargs)
 
-    def init_poolmanager(self, *args, **kwargs):
-        super().init_poolmanager(*args, **kwargs)
-        self._wrap_create_connection()
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        http_cls = _make_pinned_conn_cls(HTTPConnection, self._target_host, self._pinned_ip)
+        https_cls = _make_pinned_conn_cls(HTTPSConnection, self._target_host, self._pinned_ip)
 
-    def _wrap_create_connection(self):
-        orig_create = urllib3_conn.create_connection
-        target_host = self._target_host
-        pinned_ip = self._pinned_ip
+        class _PinnedHTTPPool(HTTPConnectionPool):
+            ConnectionCls = http_cls
 
-        def _pinned_create(address, *args, **kwargs):
-            req_host, req_port = address
-            if str(req_host).lower() == target_host:
-                return orig_create((pinned_ip, req_port), *args, **kwargs)
-            return orig_create(address, *args, **kwargs)
+        class _PinnedHTTPSPool(HTTPSConnectionPool):
+            ConnectionCls = https_cls
 
-        self.poolmanager.connection_pool_kw["_create_connection"] = _pinned_create
+        pm = PoolManager(num_pools=connections, maxsize=maxsize, block=block, **pool_kwargs)
+        pm.pool_classes_by_scheme = {
+            "http": _PinnedHTTPPool,
+            "https": _PinnedHTTPSPool,
+        }
+        self.poolmanager = pm
 
 
 def _safe_request(
