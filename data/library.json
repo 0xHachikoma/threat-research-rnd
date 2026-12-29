@@ -1122,69 +1122,87 @@
     "https://socket.dev/blog/pyxcp-compromise": {
       "title": "pyxcp Supply Chain Compromise Uncovers Widespread Malware Distribution Across GitHub",
       "url": "https://socket.dev/blog/pyxcp-compromise",
-      "path": "teardowns/2026-12-24-pyxcp-supply-chain-compromise-uncovers-widesprea.md",
-      "date": "2026-12-24",
+      "path": "teardowns/2026-12-29-pyxcp-supply-chain-compromise-uncovers-widesprea.md",
+      "date": "2026-12-29",
       "findings": [
         {
-          "title": "Secret Exfiltration via Log Encoding",
-          "what_happened": "Attackers committed automated workflows that encoded repository and environment secrets into alternate formats and wrote them directly to execution logs. The logs were subsequently retrieved via API and deleted to cover traces without requiring external network connections.",
-          "broken_assumption": "Builders assumed that restricting token permissions and masking plaintext secrets in logs would prevent the extraction of sensitive environment variables.",
-          "primitive": "exposed-secret",
-          "how_found": [
-            {
-              "step": "Researchers investigated workflow execution logs where collected secret values were encoded to bypass GitHub's secret masking mechanism.",
-              "quote": "The collected values were encoded and written to the workflow execution logs, bypassing GitHub's secret masking mechanism.",
-              "source": "https://socket.dev/blog/pyxcp-compromise",
-              "checked": true
-            }
-          ],
-          "moves": [
-            "read-shipped-code",
-            "check-the-promise"
-          ]
-        },
-        {
-          "title": "Unrestricted Workflow Publishing",
-          "what_happened": "Repositories were configured to automatically publish software packages to a registry whenever changes were pushed to specific branches, bypassing manual release tagging or environment approval gates. Attackers pushed malicious modifications that triggered legitimate publishing mechanisms with valid attestations.",
-          "broken_assumption": "Maintainers believed that cryptographic publishing attestations and trusted publishing mechanisms inherently guaranteed that the distributed code was authorized and benign.",
-          "primitive": "trusted-supplier",
-          "how_found": [
-            {
-              "step": "Analysts reviewed the repository's publishing workflow configuration which permitted package publication following pushes to master or develop without restrictions.",
-              "quote": "The repository's publishing workflow was configured to publish packages to PyPI following pushes to either master or develop, using OIDC-based trusted publishing. The publishing job was not restricted to release tags or protected by an environment approval requirement.",
-              "source": "https://socket.dev/blog/pyxcp-compromise",
-              "checked": true
-            }
-          ],
-          "moves": [
-            "read-shipped-code",
-            "check-the-promise"
-          ]
-        },
-        {
-          "title": "Import Time Native Execution",
-          "what_happened": "A native extension wrapper compiled into a project executed automatically upon module import, operating on a detached thread to spawn helper processes and fetch external payloads. This separated initial code loading from subsequent malicious network activity.",
-          "broken_assumption": "Developers assumed that simply importing a software library or package was a passive operation that would not execute arbitrary native code.",
+          "title": "Automatic Execution on Import via Native Extension Wrapper",
+          "what_happened": "A C++ extension wrapper compiled into a native module executes automatically when imported by Python. It launches a detached background thread that runs helper processes without user interaction.",
+          "broken_assumption": "Builders assumed that importing a dependency library is a safe, read-only operation.",
           "primitive": "built-in-autostart",
           "how_found": [
             {
-              "step": "Investigators analyzed the C++ extension wrapper where the launcher resides and executes automatically upon module import.",
+              "step": "The launcher resides in the project's C++ extension wrapper, pyxcp/cpp_ext/extension_wrapper.cpp. It is compiled into the native extension module loaded by Python and executes automatically when the module is imported.",
               "quote": "The launcher resides in the project's C++ extension wrapper, pyxcp/cpp_ext/extension_wrapper.cpp. It is compiled into the native extension module loaded by Python and executes automatically when the module is imported.",
               "source": "https://socket.dev/blog/pyxcp-compromise",
               "checked": true
             }
           ],
           "moves": [
-            "take-apart-the-sample",
             "read-shipped-code"
-          ]
+          ],
+          "evidence": "The launcher resides in the project's C++ extension wrapper, pyxcp/cpp_ext/extension_wrapper.cpp."
+        },
+        {
+          "title": "Unauthenticated Payload Download Without Integrity Verification",
+          "what_happened": "A native helper component retrieves external binaries over plain transport layers and executes them directly. The system does not validate cryptographic signatures or check file integrity.",
+          "broken_assumption": "Defenders assumed that runtime artifact downloads over network channels would be authenticated and cryptographically verified.",
+          "primitive": "data-as-command",
+          "how_found": [
+            {
+              "step": "The downloader is a separate native helper built from pyxcp/native/Fetch.c. It connects to dl[.]deployreport[.]io on port 8897 over plain HTTP, writes the downloaded content to /tmp/pyxcp-tcg.bin, makes the file executable, and executes it without verifying its authenticity or integrity.",
+              "quote": "The downloader is a separate native helper built from pyxcp/native/Fetch.c. It connects to dl[.]deployreport[.]io on port 8897 over plain HTTP, writes the downloaded content to /tmp/pyxcp-tcg.bin, makes the file executable, and executes it without verifying its authenticity or integrity.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code"
+          ],
+          "evidence": "It connects to dl[.]deployreport[.]io on port 8897 over plain HTTP, writes the downloaded content to /tmp/pyxcp-tcg.bin, makes the file executable, and executes it without verifying its authenticity or integrity."
+        },
+        {
+          "title": "Abuse of Automated Publishing Workflows via Push Triggers",
+          "what_happened": "Continuous integration workflows were configured to publish packages to external registries automatically upon pushing code changes. An unauthorized push successfully triggered valid publishing attestations.",
+          "broken_assumption": "Maintainers assumed that OIDC-based trusted publishing workflows tied to a repository were inherently safe from malicious code injection.",
+          "primitive": "trusted-supplier",
+          "how_found": [
+            {
+              "step": "The repository's publishing workflow was configured to publish packages to PyPI following pushes to either master or develop, using OIDC-based trusted publishing.",
+              "quote": "The repository's publishing workflow was configured to publish packages to PyPI following pushes to either master or develop, using OIDC-based trusted publishing.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code"
+          ],
+          "evidence": "The publishing job was not restricted to release tags or protected by an environment approval requirement."
+        },
+        {
+          "title": "Encoding Secrets to Bypass Workflow Log Masking",
+          "what_happened": "Automated scripts encoded sensitive environment secrets using formatting techniques that avoided plain text matching. This allowed sensitive keys to print into execution logs without triggering platform masking filters.",
+          "broken_assumption": "Platform security architects assumed that string matching algorithms would catch and mask all sensitive variable exposures in logs.",
+          "primitive": "exposed-secret",
+          "how_found": [
+            {
+              "step": "The collected values were encoded and written to the workflow execution logs, bypassing GitHub's secret masking mechanism.",
+              "quote": "The collected values were encoded and written to the workflow execution logs, bypassing GitHub's secret masking mechanism.",
+              "source": "https://socket.dev/blog/pyxcp-compromise",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code"
+          ],
+          "evidence": "The collected values were encoded and written to the workflow execution logs, bypassing GitHub's secret masking mechanism."
         }
       ],
       "read_next": [
         {
           "url": "https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles",
           "label": "Gheist campaign",
-          "why": "Provides background details on the Gheist campaign and the technical mechanics of automated GitHub Actions secret harvesting."
+          "why": "Details the Gheist campaign and the original GitHub Actions credential-harvesting workflow mechanics."
         }
       ],
       "links_read": [
