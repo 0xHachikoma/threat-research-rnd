@@ -37,7 +37,7 @@ from google.genai import types
 from tavily import TavilyClient
 
 import library
-from safe_http import UnsafeUrlError, safe_get
+from safe_http import UnsafeUrlError, safe_get, safe_head
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -323,7 +323,6 @@ def _strip_stray_cjk(md: str) -> str:
     """Removes isolated stray CJK token glitches without flattening indentation inside code blocks."""
     parts = re.split(r"(```[\s\S]*?```)", md)
     for idx in range(0, len(parts), 2):
-        # Collapse only the double space left behind by removing an isolated CJK token
         parts[idx] = re.sub(r" [\u4e00-\u9fff] ", " ", parts[idx])
     return "".join(parts)
 
@@ -1503,16 +1502,16 @@ def _check_url_live(url: str, timeout: int = 6) -> bool:
         "User-Agent": "Mozilla/5.0 (compatible; Valence-ResearchBot/1.0; +https://github.com/0xHachikoma/threat-research-rnd)"
     }
     try:
-        r = requests.head(url, allow_redirects=True, timeout=timeout, headers=headers)
+        r = safe_head(url, timeout=timeout, headers=headers)
         if r.status_code in (404, 410):
             return False
         if r.status_code in (403, 405) or r.status_code >= 500:
-            rg = safe_get(url, headers=headers, timeout=timeout, max_bytes=2 * 1024 * 1024)
+            rg = safe_get(url, timeout=timeout, headers=headers, max_bytes=2 * 1024 * 1024)
             status = rg.status_code
             rg.close()
             return status not in (404, 410) and status < 500
         return r.status_code < 400
-    except requests.RequestException:
+    except (requests.RequestException, UnsafeUrlError):
         return False
 
 

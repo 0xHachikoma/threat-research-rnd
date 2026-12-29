@@ -30,6 +30,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-curate.txt
 
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
       - name: Apply curation decisions
         env:
           ACTIONS: ${{ inputs.actions }}

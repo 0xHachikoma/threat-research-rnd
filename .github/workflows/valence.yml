@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       manual_url:
-        description: 'Optional article URL(s) to force-teardown, newline or comma separated (skips RSS)'
+        description: 'Optional article URL(s) to force-teardown, whitespace/newline separated (skips RSS)'
         required: false
         type: string
 
@@ -30,7 +30,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install google-genai requests beautifulsoup4 tavily-python readability-lxml lxml_html_clean
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
 
       - name: Run teardown pipeline
         env:
@@ -44,49 +47,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           rm -f /tmp/valence_dead_models.json
-          if [[ -n "${MANUAL_URLS:-}" ]]; then
-            python -u - << 'EOF'
-          import os, re, subprocess, sys, time
-          raw = os.environ.get("MANUAL_URLS", "")
-          urls = [u.strip() for u in re.split(r"[\s,]+", raw) if u.strip()]
-          failed = 0
-          push_failed = 0
-          def commit_progress(label):
-              st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
-              if not st.stdout.strip():
-                  return True
-              subprocess.run(["git", "add", "-A", "teardowns/", "data/", "README.md"], check=False)
-              subprocess.run(["git", "commit", "-m", f"chore(rnd): add vetted threat research teardown ({label})"], check=False)
-              for attempt in (1, 2, 3):
-                  r1 = subprocess.run(["git", "pull", "--rebase", "origin", "main"])
-                  r2 = subprocess.run(["git", "push"])
-                  if r1.returncode == 0 and r2.returncode == 0:
-                      return True
-                  time.sleep(attempt * 3)
-              print(f"[ERROR] Push failed for {label} after 3 attempts.", flush=True)
-              return False
-          for i, url in enumerate(urls, 1):
-              print(f"\n=== [{i}/{len(urls)}] {url} ===", flush=True)
-              env = os.environ.copy()
-              env["MANUAL_URL"] = url
-              rc = subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], env=env).returncode
-              if rc == 0:
-                  if not commit_progress(f"{i}/{len(urls)}"):
-                      push_failed += 1
-              else:
-                  print(f"[WARN] Non-zero exit ({rc}) for {url}", flush=True)
-                  failed += 1
-          if push_failed:
-              print(f"[ERROR] {push_failed} per-article push(es) failed.", flush=True)
-              sys.exit(1)
-          if failed and failed == len(urls):
-              sys.exit(1)
-          EOF
-          else
-            python -u scripts/run_teardown.py
-          fi
+          python -u scripts/run_batch.py
 
       - name: Commit vetted teardown
+        if: success()
         run: |
           if [[ -n $(git status --porcelain) ]]; then
             git config user.name "github-actions[bot]"

@@ -598,16 +598,79 @@
     .dejavu-pill {
       display: none;
       margin: 0 0 18px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: var(--teal-soft);
-      border: 1px solid rgba(78, 168, 166, 0.28);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--ink);
-      line-height: 1.5;
     }
     .dejavu-pill.show { display: block; }
+    .dv-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 12px;
+      border: 0;
+      border-left: 2px solid var(--teal);
+      background: var(--teal-soft);
+      border-radius: 0 8px 8px 0;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: left;
+    }
+    .dv-toggle strong { color: var(--ink); font-weight: 500; }
+    .dv-toggle .dv-act { color: var(--teal); white-space: nowrap; }
+    .dv-chips {
+      display: none;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+    .dv-chips.open { display: flex; }
+    .dv-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.12s ease, color 0.12s ease;
+    }
+    .dv-chip:hover, .dv-chip.active { border-color: var(--teal); color: var(--teal); }
+    .dv-chip .dv-cnt { color: var(--muted); font-size: 10px; }
+    .dv-drawer {
+      display: none;
+      margin-top: 8px;
+      padding: 11px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .dv-drawer.open { display: block; }
+    .dv-drawer .dv-def { color: var(--muted); margin: 0 0 8px; }
+    .dv-drawer .dv-def strong { color: var(--ink); }
+    .dv-drawer ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+    .dv-drawer .dv-foot {
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .dv-drawer .dv-foot button {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--teal);
+      font: inherit;
+      cursor: pointer;
+    }
+    .dv-drawer .dv-foot button:hover { text-decoration: underline; }
     .full-name { font-size: 12px; color: var(--text); margin-top: 3px; }
     .curate { border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin: 28px 0; }
     .curate h4 { margin: 0 0 10px; font-size: 15px; }
@@ -2322,25 +2385,95 @@
     app.querySelectorAll("[data-card]").forEach(b => b.addEventListener("click", () => cardAction(b.dataset.card, b.dataset.key)));
   }
 
-  // Déjà vu: other articles that share a primitive with this one
+  // Déjà vu: collapsed 1-line summary (C) -> clickable Orbitals chips (A) -> top 2 most recent links
   function renderDejaVu(path) {
     const box = document.getElementById("dejavuPill");
-    const current = Object.values(library.cases).find(c => c.path === path);
+    const current = Object.values((library && library.cases) || {}).find(c => c && c.path === path);
     if (!box || !current) return;
-    const lines = [...new Set(current.findings.map(f => f.primitive).filter(Boolean))].map(key => {
-      const prim = library.primitives[key];
-      if (!prim || prim.status === "proposed") return "";
-      const label = prim.nickname ? `${prim.nickname}. ${prim.name}` : prim.name;
+    const keys = [...new Set((current.findings || []).map(f => f && f.primitive).filter(Boolean))];
+    const entries = keys.map(key => {
+      const prim = library.primitives && library.primitives[key];
+      if (!prim || prim.status === "proposed") return null;
       const others = [...new Map(findingsBy("primitives", key)
-        .filter(x => x.c.url !== current.url).map(x => [x.c.url, x.c])).values()];
-      return others.length
-        ? `<div><strong>Déjà Vu:</strong> ${escapeHtml(label)}. Also in ${others.map(c => caseLink(c)).join(", ")}</div>`
-        : `<div><strong>New orbital:</strong> ${escapeHtml(label)}</div>`;
-    }).join("");
-    if (!lines) return;
-    box.innerHTML = lines;
+        .filter(x => x.c && x.c.url !== current.url).map(x => [x.c.url, x.c])).values()]
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      return {
+        key,
+        short: prim.nickname || prim.name || key,
+        full: prim.name || "",
+        others
+      };
+    }).filter(Boolean);
+    if (!entries.length) {
+      box.classList.remove("show");
+      box.innerHTML = "";
+      return;
+    }
+    const recurring = entries.filter(e => e.others.length > 0).length;
+    const fresh = entries.length - recurring;
+    const summaryParts = [];
+    if (recurring) summaryParts.push(`<strong>${recurring} recurring pattern${recurring === 1 ? "" : "s"}</strong> seen in other articles`);
+    if (fresh) summaryParts.push(`<strong>${fresh} new orbital${fresh === 1 ? "" : "s"}</strong>`);
+
+    box.innerHTML = `
+      <button class="dv-toggle" type="button" aria-expanded="false">
+        <span>${summaryParts.join(" · ")}</span>
+        <span class="dv-act">show ▾</span>
+      </button>
+      <div class="dv-chips">
+        ${entries.map(e => `<button class="dv-chip" type="button" data-key="${escapeHtml(e.key)}">
+          <span>${escapeHtml(e.short)}</span>
+          <span class="dv-cnt">${e.others.length ? e.others.length : "new"}</span>
+        </button>`).join("")}
+      </div>
+      <div class="dv-drawer"></div>
+    `;
     box.classList.add("show");
-    wireOpen(box);
+
+    const toggle = box.querySelector(".dv-toggle");
+    const act = box.querySelector(".dv-act");
+    const chipsWrap = box.querySelector(".dv-chips");
+    const drawer = box.querySelector(".dv-drawer");
+    let activeKey = null;
+
+    toggle.addEventListener("click", () => {
+      const open = chipsWrap.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      act.textContent = open ? "hide ▴" : "show ▾";
+      if (!open) {
+        activeKey = null;
+        drawer.classList.remove("open");
+        box.querySelectorAll(".dv-chip").forEach(c => c.classList.remove("active"));
+      }
+    });
+
+    box.querySelectorAll(".dv-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const key = chip.dataset.key;
+        if (activeKey === key) {
+          activeKey = null;
+          drawer.classList.remove("open");
+          chip.classList.remove("active");
+          return;
+        }
+        activeKey = key;
+        box.querySelectorAll(".dv-chip").forEach(c => c.classList.toggle("active", c === chip));
+        const item = entries.find(e => e.key === key);
+        if (!item) return;
+        const top2 = item.others.slice(0, 2);
+        drawer.innerHTML = `
+          <p class="dv-def"><strong>${escapeHtml(item.short)}:</strong> ${escapeHtml(item.full)}</p>
+          ${top2.length ? `<ul>${top2.map(c => `<li>${caseLink(c)}</li>`).join("")}</ul>` : `<p class="dv-def" style="margin:0;">First article in your library with this pattern.</p>`}
+          <div class="dv-foot">
+            <button type="button" data-open-orb="${escapeHtml(item.key)}">${item.others.length > 2 ? `Showing 2 most recent · open all ${item.others.length} in Orbitals →` : "Open in Orbitals →"}</button>
+          </div>
+        `;
+        drawer.classList.add("open");
+        wireOpen(drawer);
+        const orbBtn = drawer.querySelector("[data-open-orb]");
+        if (orbBtn) orbBtn.addEventListener("click", () => renderOrbitals("orbitals/primitives/" + orbBtn.dataset.openOrb));
+      });
+    });
   }
 
   function renderArtifactsDrawer() {
