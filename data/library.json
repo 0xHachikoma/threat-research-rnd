@@ -109,6 +109,20 @@
       "idea": "",
       "question": "",
       "status": "proposed"
+    },
+    "excessive-environment-profiling": {
+      "name": "Excessive Environment Profiling",
+      "nickname": "broad telemetry collection",
+      "idea": "Software aggregates detailed hardware and system metrics beyond what is strictly necessary for basic functionality.",
+      "question": "What system and hardware metrics does the application harvest during execution?",
+      "status": "proposed"
+    },
+    "privileged-native-execution": {
+      "name": "Privileged Native Execution",
+      "nickname": "native code bridge",
+      "idea": "Managed applications invoke native extension modules to access low-level operating system interfaces and hardware features.",
+      "question": "Does the application bridge into native code to access restricted system properties?",
+      "status": "proposed"
     }
   },
   "moves": {
@@ -1226,6 +1240,96 @@
         "https://threats.wiz.io/all-incidents/megalodon-campaign-backdoors-github-repositories-via-ci-workflow-compromise",
         "https://threats.wiz.io/all-incidents/ghostaction-campaign",
         "https://github.blog/changelog/2026-07-28-github-actions-holds-potentially-malicious-workflows-for-approval/"
+      ]
+    },
+    "https://objective-see.org/blog/blog_0x8B.html": {
+      "title": "Umber Finch 🐦",
+      "url": "https://objective-see.org/blog/blog_0x8B.html",
+      "path": "teardowns/2026-12-29-umber-finch.md",
+      "date": "2026-12-29",
+      "findings": [
+        {
+          "title": "Embedded Encrypted Payload",
+          "what_happened": "The application shipped with an encrypted payload file containing multiple length-prefixed records. These records were processed using an encryption key obtained from a server-issued grant.",
+          "broken_assumption": "Defenders assumed that bundling encrypted components inside client applications would prevent external analysis and decryption.",
+          "primitive": "exposed-secret",
+          "how_found": [
+            {
+              "step": "Check the app.asar archive using grep for the payload name.",
+              "quote": "% LC_ALL=C grep -aoF 'umber-finch.bin' \"$OLD/Resources/app.asar\"",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            },
+            {
+              "step": "Extract the encrypted payload from the archive.",
+              "quote": "% npx @electron/asar extract-file \"$ASAR\" resources/umber-finch.bin",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            },
+            {
+              "step": "Inspect the first bytes of the payload and identify length-prefixed records.",
+              "quote": "% xxd -l 32 umber-finch.bin",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code",
+            "take-apart-the-sample"
+          ],
+          "evidence": "Turns out our file contains three length-prefixed records."
+        },
+        {
+          "title": "Extensive Device Enumeration",
+          "what_happened": "The application collected numerous hardware, system, and environment parameters from the device when requested by the server. This information included operating system versions, CPU specifications, display details, and runtime flags.",
+          "broken_assumption": "Developers assumed that collecting broad hardware and environment telemetry would remain undetected by end users.",
+          "primitive": "excessive-environment-profiling",
+          "how_found": [
+            {
+              "step": "Search the JavaScript files to find the object containing various device check functions.",
+              "quote": "Within index.chunk-nracrcbm.js we find an object named D containing a rather extensive collection of functions.",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            },
+            {
+              "step": "Examine the native library imports using nm to trace function calls.",
+              "quote": "% nm -arch arm64 -u \"$NATIVE\" | grep CGSessionCopyCurrentDictionary",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code"
+          ]
+        },
+        {
+          "title": "Native API Integration",
+          "what_happened": "The application executed native bindings to query system parameters, search registries, and interact with operating system session states. It also utilized hardware-backed key routines to generate cryptographic proofs.",
+          "broken_assumption": "Builders assumed that moving checks into native modules would adequately conceal the underlying data collection methods.",
+          "primitive": "privileged-native-execution",
+          "how_found": [
+            {
+              "step": "Trace the key creation path in the native binding to identify Secure Enclave key generation.",
+              "quote": "Following the key creation path leads us to a call to SecKeyCreateRandomKey() at 0x208bb0.",
+              "source": "https://objective-see.org/blog/blog_0x8B.html",
+              "checked": true
+            }
+          ],
+          "moves": [
+            "read-shipped-code"
+          ],
+          "evidence": "Several of Umber Finch’s checks take us out of JavaScript and into a Mach-O binary named claude-native-binding.node."
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://github.com/LiteLoaderCC/LiteloaderCC/blob/main/docs/device-check-umber-finch-conclusions.md",
+          "label": "technical analysis of Umber Finch",
+          "why": "It provides additional Windows-specific technical analysis, runtime tracing results, and structural details about the encrypted payload and query mechanisms."
+        }
+      ],
+      "links_read": [
+        "https://github.com/LiteLoaderCC/LiteloaderCC/blob/main/docs/device-check-umber-finch-conclusions.md"
       ]
     }
   },

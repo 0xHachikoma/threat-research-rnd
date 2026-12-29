@@ -34,3 +34,4 @@ Valence is **manual-only**. Automated RSS polling, round-robin feeds, cron sched
 ## Teardown Index
 
 <!-- TEARDOWN_INDEX -->
+- [ ] **2026-12-29** · [Umber Finch 🐦](teardowns/2026-12-29-umber-finch.md) · ~9 min · 0 docs
