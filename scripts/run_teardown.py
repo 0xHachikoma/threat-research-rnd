@@ -1907,10 +1907,7 @@ def build_intro(
 
 > **Mental Model:** 1 to 2 short lines on the core idea.
 
-### Key Terms Glossary
-- **Term:** plain definition (4 to 6 bullets)
-
-Every bullet must explain the term in words. A link alone is not a definition: put it after the words.
+Do NOT include any Key Terms Glossary section.
 
 Where a Verified Concept Doc matches a term, link it as [Exact Title](Exact URL). Never invent URLs.
 
@@ -2176,6 +2173,55 @@ def update_readme_index(rel_path: str, title: str, date_str: str, meta: str) -> 
     README_FILE.write_text(txt, encoding="utf-8")
 
 
+
+def stage_7_editorial_polish(
+    client: genai.Client,
+    assembled_md: str,
+    allowed_urls: Set[str],
+) -> str:
+    """Second-pass editor agent: align formatting, promote code blocks, and deduplicate without losing facts."""
+    prompt = f"""You are a senior technical editor polishing a finished security research teardown in Markdown.
+Fix formatting and remove duplicates without deleting unique technical facts, evidence, images, links, or the Case Card.
+
+Checklist:
+1. Code formatting: Convert bare shell commands, environment variable assignments, JSON/YAML snippets, file paths, or multi-line code mistakenly left as plain text/bullets into properly fenced code blocks with language tags (bash, python, json, yaml, text). Keep short inline identifiers inside single backticks.
+2. Deduplication: Remove any duplicate paragraphs, duplicate headings, leftover "### Key Terms Glossary" sections, or Analyst Notes (> **Analyst Notes...**) that merely restate the exact sentence immediately above them without adding a new insight or mechanism.
+3. Alignment & rhythm: Fix broken Markdown lists/tables, ensure clean blank lines around headings/fences/blockquotes, and keep heading hierarchy consistent (## for main sections, ### for subsections).
+4. Strict preservation: Never invent facts, never change code bytes, never drop image links (![...](...)), never drop [0]/[1] citations, and preserve the "## Case Card" section verbatim.
+
+Output ONLY the polished Markdown with no commentary or outer code fence.
+
+Draft Markdown:
+{assembled_md}
+"""
+    try:
+        polished = call_gemini(client, prompt, temperature=0.1).strip()
+    except Exception as exc:
+        print(f"[Stage 7] Editor pass failed ({exc}); keeping original assembled draft.")
+        return assembled_md
+
+    # Strip accidental outer ```markdown ... ``` wrapper if the model added one
+    if polished.startswith("```") and polished.endswith("```"):
+        first_nl = polished.find("\n")
+        if first_nl != -1:
+            polished = polished[first_nl + 1:-3].strip()
+
+    # Deterministic safety guards: never allow truncation or dropped images/Case Card
+    if len(polished) < int(len(assembled_md) * 0.80):
+        print(f"[Stage 7] Editor output shrank too much ({len(polished)} vs {len(assembled_md)} chars); keeping original.")
+        return assembled_md
+    orig_imgs = re.findall(r"!\[[^\]]*\]\([^)]+\)", assembled_md)
+    for img in orig_imgs:
+        if img not in polished:
+            print("[Stage 7] Editor dropped an image reference; keeping original.")
+            return assembled_md
+    if "## Case Card" in assembled_md and "## Case Card" not in polished:
+        print("[Stage 7] Editor dropped Case Card section; keeping original.")
+        return assembled_md
+
+    return strip_unverified_links(polished, allowed_urls) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # Orchestrator
 # ---------------------------------------------------------------------------
@@ -2354,7 +2400,7 @@ Sections:
     except Exception as exc:
         print(f"[Stage 3] Case card failed ({exc}).")
 
-    print("[Stage 4] Writing context and glossary...")
+    print("[Stage 4] Writing context and mental model...")
     intro_md = build_intro(client, article, verified_docs, allowed_urls)
 
     if local_out is None and not case_md and (not intro_md or out_path.is_file()):
@@ -2363,6 +2409,9 @@ Sections:
 
     print("[Stage 5] Assembling teardown...")
     final_md = assemble_markdown(article, verified_docs, annotations, intro_md, case_md, research_dossier_md)
+
+    print("[Stage 7] Running editorial polish pass (formatting, code blocks, deduplication)...")
+    final_md = stage_7_editorial_polish(client, final_md, allowed_urls)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(final_md, encoding="utf-8")

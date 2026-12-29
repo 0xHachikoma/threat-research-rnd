@@ -1,3 +1,20 @@
+
+    // Strip legacy Key Terms Glossary sections from older teardowns at render time
+    function stripLegacyGlossary(container) {
+      if (!container) return;
+      container.querySelectorAll("h2, h3").forEach(h => {
+        if (/^Key Terms Glossary$/i.test((h.textContent || "").trim())) {
+          let el = h.nextElementSibling;
+          while (el && !/^H[1-3]$/.test(el.tagName)) {
+            const nxt = el.nextElementSibling;
+            el.remove();
+            el = nxt;
+          }
+          h.remove();
+        }
+      });
+    }
+
   const REPO = "0xHachikoma/threat-research-rnd";
   const BRANCH = "main";
   const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
@@ -1043,6 +1060,7 @@
       const srcLink = [...articleEl.querySelectorAll("a")].find(a => /original article/i.test(a.textContent || ""));
       currentSourceUrl = srcLink ? srcLink.href : `https://github.com/${REPO}/blob/${BRANCH}/${path}`;
 
+      stripLegacyGlossary(articleEl);
       // Enhance images (no-referrer + click-to-zoom lightbox)
       articleEl.querySelectorAll("img").forEach(img => {
         img.setAttribute("loading", "lazy");
