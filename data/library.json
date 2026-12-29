@@ -601,63 +601,6 @@
         "https://github.com/dirkjanm/ROADtools"
       ]
     },
-    "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/": {
-      "title": "Escaping the Lean web editor's sandbox",
-      "url": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
-      "path": "teardowns/2026-12-24-escaping-the-lean-web-editor-s-sandbox.md",
-      "date": "2026-12-24",
-      "findings": [
-        {
-          "title": "Unisolated IPC Namespace in Container Sandboxes",
-          "what_happened": "An application launched web editor sessions inside process isolation containers without restricting the interprocess communication channel namespace. Consequently, separate user sessions shared the same communication queues and could read private messages created by other sessions.",
-          "broken_assumption": "The defender assumed that running processes inside standard container isolation primitives automatically prevents them from interacting with or reading data from other concurrent sessions.",
-          "primitive": "shared-space",
-          "how_found": [
-            {
-              "step": "First, we opened a session on live.lean-lang.org. In the editor, we wrote an ELF binary file to /tmp/lw-send in the session’s sandbox.",
-              "quote": "First, we opened a session on live.lean-lang.org. In the editor, we wrote an ELF binary file to /tmp/lw-send in the session’s sandbox.",
-              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
-              "checked": true
-            },
-            {
-              "step": "As shown in figure 1, we executed /tmp/lw-send and confirmed that the message was sent, with exit 0.",
-              "quote": "As shown in figure 1, we executed /tmp/lw-send and confirmed that the message was sent, with exit 0.",
-              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
-              "checked": true
-            },
-            {
-              "step": "Next, we opened another session and read /proc/sysvipc/msg, which lists the System V message queues visible in the shared IPC namespace.",
-              "quote": "Next, we opened another session and read /proc/sysvipc/msg, which lists the System V message queues visible in the shared IPC namespace.",
-              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
-              "checked": true
-            },
-            {
-              "step": "We opened another session and peeked at the message sent from the first session (figure 1) by specifying the msqid shown in figure 3.",
-              "quote": "We opened another session and peeked at the message sent from the first session (figure 1) by specifying the msqid shown in figure 3.",
-              "source": "https://blog.trailofbits.com/2026/12/22/escaping-the-lean-web-editors-sandbox/",
-              "checked": true
-            }
-          ],
-          "moves": [
-            "probe-the-boundary",
-            "compare-two-states"
-          ]
-        }
-      ],
-      "read_next": [
-        {
-          "url": "https://github.com/leanprover-community/lean4web/pull/164",
-          "label": "fixed the bug",
-          "why": "It shows the exact configuration patch that added the missing flag to resolve the IPC isolation issue."
-        }
-      ],
-      "links_read": [
-        "https://github.com/leanprover-community/lean4web/pull/164",
-        "https://github.com/leanprover-community/lean4web/blob/main/server/bubblewrap.sh",
-        "https://github.com/leanprover/con-leche/issues/15",
-        "https://github.com/leanprover/con-leche/issues/14"
-      ]
-    },
     "https://projectzero.google/2026/12/linux-ip-concurrency.html": {
       "title": "Concurrency in the Linux IP stack using RSS and IP fragmentation",
       "url": "https://projectzero.google/2026/12/linux-ip-concurrency.html",
@@ -1066,71 +1009,6 @@
         "https://support.apple.com/en-us/149035"
       ]
     },
-    "https://www.iru.com/blog/randapp-iranian-espionage-campaign": {
-      "title": "Iranian espionage campaign uses fake Atlantic Council and CBS News pages to stage macOS and Windows backdoors",
-      "url": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
-      "path": "teardowns/2026-12-24-iranian-espionage-campaign-uses-fake-atlantic-co.md",
-      "date": "2026-12-24",
-      "findings": [
-        {
-          "title": "Compiled Native Code Obfuscation",
-          "what_happened": "The actor compiled C# code directly into a native executable using Ahead-Of-Time compilation. This format eliminates intermediate language structures, preventing standard decompilers from reading the program logic.",
-          "broken_assumption": "Defenders assumed that code written in managed languages would always contain intermediate language metadata that standard analysis tools could inspect.",
-          "primitive": "blind-spot",
-          "how_found": [
-            {
-              "step": "Reversing it uncovered a backdoor we call DotNetAgent",
-              "quote": "Reversing it uncovered a backdoor we call DotNetAgent",
-              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
-              "checked": true
-            },
-            {
-              "step": "We reversed the July build's arm64 slice the same way",
-              "quote": "We reversed the July build's arm64 slice the same way",
-              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
-              "checked": true
-            }
-          ],
-          "moves": [
-            "take-apart-the-sample",
-            "build-on-prior-work"
-          ]
-        },
-        {
-          "title": "Clipboard-Based Command Delivery",
-          "what_happened": "A fake verification page tricked visitors into copying a malicious script into their clipboard and pasting it into the system terminal or run box. The execution relied entirely on user interaction initiated by social engineering.",
-          "broken_assumption": "Defenders assumed that users would recognize the danger of copying and executing arbitrary commands presented on web pages.",
-          "primitive": "borrowed-hands",
-          "how_found": [
-            {
-              "step": "On the stored Atlantic Council portal, a fake Cloudflare check that copies a Terminal or Run-box command to the clipboard; Windows payloads staged in browser storage",
-              "quote": "On the stored Atlantic Council portal, a fake Cloudflare check that copies a Terminal or Run-box command to the clipboard",
-              "source": "https://www.iru.com/blog/randapp-iranian-espionage-campaign",
-              "checked": true
-            }
-          ],
-          "moves": [
-            "watch-official-client"
-          ]
-        }
-      ],
-      "read_next": [
-        {
-          "url": "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
-          "label": "Uncharmed: Untangling Iran's APT42 Operations",
-          "why": "Provides background context on Iranian state-sponsored espionage operations and targeting patterns against foreign policy experts."
-        },
-        {
-          "url": "https://migeel.sk/blog/2023/09/15/reverse-engineering-natively-compiled-dotnet-apps/",
-          "label": "Reverse engineering natively-compiled.NET apps",
-          "why": "Explains the technical details of native ahead-of-time compilation for managed code and why it hinders standard static analysis."
-        }
-      ],
-      "links_read": [
-        "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
-        "https://migeel.sk/blog/2023/09/15/reverse-engineering-natively-compiled-dotnet-apps/"
-      ]
-    },
     "https://cloud.google.com/blog/topics/threat-intelligence/from-edge-appliances-to-fileless-windows-residency-plume-castle-deploys-flashhill-bootkit-and-coldstart-memory-only-framework/": {
       "title": "From Edge Appliances to Fileless Windows Residency: PLUME CASTLE Deploys FLASHHILL Bootkit and COLDSTART Memory-Only Framework | Google Cloud Blog",
       "url": "https://cloud.google.com/blog/topics/threat-intelligence/from-edge-appliances-to-fileless-windows-residency-plume-castle-deploys-flashhill-bootkit-and-coldstart-memory-only-framework/",
@@ -1348,59 +1226,6 @@
         "https://threats.wiz.io/all-incidents/megalodon-campaign-backdoors-github-repositories-via-ci-workflow-compromise",
         "https://threats.wiz.io/all-incidents/ghostaction-campaign",
         "https://github.blog/changelog/2026-07-28-github-actions-holds-potentially-malicious-workflows-for-approval/"
-      ]
-    },
-    "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations": {
-      "title": "Uncharmed: Untangling Iran's APT42 Operations | Google Cloud Blog",
-      "url": "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
-      "path": "teardowns/2026-12-29-uncharmed-untangling-iran-s-apt42-operations-goo.md",
-      "date": "2026-12-29",
-      "findings": [
-        {
-          "title": "Credential Harvesting via Social Engineering and Typosquatting",
-          "what_happened": "The actors spent weeks building rapport with targets by impersonating high-ranking personnel and news outlets using typosquatted domains. They then provided links that redirected victims to cloned login pages designed to capture credentials and authentication tokens.",
-          "broken_assumption": "Defenders assumed that long conversational correspondence and professional context guarantee the identity of an external correspondent.",
-          "primitive": "exposed-secret",
-          "how_found": [],
-          "moves": [],
-          "evidence": "APT42 was observed posing as journalists and event organizers to build trust with their victims through ongoing correspondence, and to deliver invitations to conferences or legitimate documents."
-        },
-        {
-          "title": "Abuse of Administrative Features for Persistent Access",
-          "what_happened": "After gaining access to a cloud environment where the app password feature was manually enabled, the actors created a dedicated app password for the compromised account. This capability allows generated credentials to bypass normal multi-factor authentication requirements indefinitely.",
-          "broken_assumption": "Platform architects assumed that granting users the ability to generate secondary single-factor application passwords would only be used for legacy compatibility without introducing persistent bypass risks.",
-          "primitive": "second-door",
-          "how_found": [],
-          "moves": [],
-          "evidence": "APT42 established a \"persistent\" login mechanism leveraging the Microsoft app password feature, likely in attempts to preserve ongoing access for future logins without the need to re-verify their identity with MFA."
-        },
-        {
-          "title": "Living-off-the-Land Discovery and Exfiltration",
-          "what_happened": "Once inside the environment, the actors leveraged built-in operating system binaries, permitted email applications, and remote desktop services to explore shares and stage data. They subsequently compressed files into password-protected archives to exfiltrate strategic intelligence.",
-          "broken_assumption": "Operating system designers assumed that native administrative utilities and built-in remote management tools are exclusively used for legitimate system maintenance.",
-          "primitive": "inherited-authority",
-          "how_found": [],
-          "moves": [],
-          "evidence": "The attacker performed host, network, and directory reconnaissance using Windows native commands including: \"whoami,\" \"net view,\" \"cd,\" \"explorer,\" \"net share,\" \"hostname,\" \"ls,\" \"type,\" \"ping,\" \"net user,\" \"gci,\" \"mkdir,\" \"notepad,\" \"mv,\" \"exit,\" \"rm,\" \"dir,\" and \"del.\""
-        }
-      ],
-      "read_next": [
-        {
-          "url": "https://cloud.google.com/blog/topics/threat-intelligence/apt42-charms-cons-compromises",
-          "label": "APT42",
-          "why": "Provides historical context on APT42 operations, targeting patterns, and its alignment with the Iranian IRGC-IO."
-        },
-        {
-          "url": "https://www.volexity.com/blog/2024/02/13/charmingcypress-innovating-persistence/",
-          "label": "Volexity",
-          "why": "Details related malware families and alternative persistence mechanisms used by the same threat actor cluster."
-        }
-      ],
-      "links_read": [
-        "https://cloud.google.com/blog/topics/threat-intelligence/apt42-charms-cons-compromises",
-        "https://www.clearskysec.com/the-kittens-are-back-in-town-3/",
-        "https://blog.certfa.com/posts/fake-interview-the-new-activity-of-charming-kitten/",
-        "https://www.volexity.com/blog/2024/02/13/charmingcypress-innovating-persistence/"
       ]
     }
   },
