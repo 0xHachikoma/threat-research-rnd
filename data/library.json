@@ -1349,6 +1349,59 @@
         "https://threats.wiz.io/all-incidents/ghostaction-campaign",
         "https://github.blog/changelog/2026-07-28-github-actions-holds-potentially-malicious-workflows-for-approval/"
       ]
+    },
+    "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations": {
+      "title": "Uncharmed: Untangling Iran's APT42 Operations | Google Cloud Blog",
+      "url": "https://cloud.google.com/blog/topics/threat-intelligence/untangling-iran-apt42-operations",
+      "path": "teardowns/2026-12-29-uncharmed-untangling-iran-s-apt42-operations-goo.md",
+      "date": "2026-12-29",
+      "findings": [
+        {
+          "title": "Credential Harvesting via Social Engineering and Typosquatting",
+          "what_happened": "The actors spent weeks building rapport with targets by impersonating high-ranking personnel and news outlets using typosquatted domains. They then provided links that redirected victims to cloned login pages designed to capture credentials and authentication tokens.",
+          "broken_assumption": "Defenders assumed that long conversational correspondence and professional context guarantee the identity of an external correspondent.",
+          "primitive": "exposed-secret",
+          "how_found": [],
+          "moves": [],
+          "evidence": "APT42 was observed posing as journalists and event organizers to build trust with their victims through ongoing correspondence, and to deliver invitations to conferences or legitimate documents."
+        },
+        {
+          "title": "Abuse of Administrative Features for Persistent Access",
+          "what_happened": "After gaining access to a cloud environment where the app password feature was manually enabled, the actors created a dedicated app password for the compromised account. This capability allows generated credentials to bypass normal multi-factor authentication requirements indefinitely.",
+          "broken_assumption": "Platform architects assumed that granting users the ability to generate secondary single-factor application passwords would only be used for legacy compatibility without introducing persistent bypass risks.",
+          "primitive": "second-door",
+          "how_found": [],
+          "moves": [],
+          "evidence": "APT42 established a \"persistent\" login mechanism leveraging the Microsoft app password feature, likely in attempts to preserve ongoing access for future logins without the need to re-verify their identity with MFA."
+        },
+        {
+          "title": "Living-off-the-Land Discovery and Exfiltration",
+          "what_happened": "Once inside the environment, the actors leveraged built-in operating system binaries, permitted email applications, and remote desktop services to explore shares and stage data. They subsequently compressed files into password-protected archives to exfiltrate strategic intelligence.",
+          "broken_assumption": "Operating system designers assumed that native administrative utilities and built-in remote management tools are exclusively used for legitimate system maintenance.",
+          "primitive": "inherited-authority",
+          "how_found": [],
+          "moves": [],
+          "evidence": "The attacker performed host, network, and directory reconnaissance using Windows native commands including: \"whoami,\" \"net view,\" \"cd,\" \"explorer,\" \"net share,\" \"hostname,\" \"ls,\" \"type,\" \"ping,\" \"net user,\" \"gci,\" \"mkdir,\" \"notepad,\" \"mv,\" \"exit,\" \"rm,\" \"dir,\" and \"del.\""
+        }
+      ],
+      "read_next": [
+        {
+          "url": "https://cloud.google.com/blog/topics/threat-intelligence/apt42-charms-cons-compromises",
+          "label": "APT42",
+          "why": "Provides historical context on APT42 operations, targeting patterns, and its alignment with the Iranian IRGC-IO."
+        },
+        {
+          "url": "https://www.volexity.com/blog/2024/02/13/charmingcypress-innovating-persistence/",
+          "label": "Volexity",
+          "why": "Details related malware families and alternative persistence mechanisms used by the same threat actor cluster."
+        }
+      ],
+      "links_read": [
+        "https://cloud.google.com/blog/topics/threat-intelligence/apt42-charms-cons-compromises",
+        "https://www.clearskysec.com/the-kittens-are-back-in-town-3/",
+        "https://blog.certfa.com/posts/fake-interview-the-new-activity-of-charming-kitten/",
+        "https://www.volexity.com/blog/2024/02/13/charmingcypress-innovating-persistence/"
+      ]
     }
   },
   "corrections": []
