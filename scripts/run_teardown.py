@@ -260,22 +260,8 @@ def call_gemini(
     raise RuntimeError("Exceeded Gemini retry attempts.")
 
 
-def normalize_broken_fences(md: str) -> str:
-    """Fixes opening fences like ```cat, ```bash cat, ``` cat, ```python3 /tmp."""
-    return re.sub(
-        r"(?m)^([ \t]*)```(?:[ \t]*(?:bash|sh|zsh|shell|python3?)?[ \t]+)?(cat\b.*|python3?\s+/tmp.*)",
-        r"\1```bash\n\1\2",
-        md,
-    )
 
 
-def has_broken_fence(md: str) -> bool:
-    return bool(
-        re.search(
-            r"(?m)^[ \t]*```(?:[ \t]*(?:bash|sh|zsh|shell|python3?)?[ \t]+)?(?:cat\b|python3?\s+/tmp)",
-            md,
-        )
-    )
 
 
 def _clean_doc_title(title: str) -> str:
@@ -2204,9 +2190,6 @@ def fetch_rss_candidates(seen_urls: Set[str], max_candidates: int = 20) -> List[
     return interleaved
 
 
-def fetch_latest_rss_candidate(seen_urls: Set[str]) -> Optional[str]:
-    cands = fetch_rss_candidates(seen_urls, max_candidates=1)
-    return cands[0] if cands else None
 
 
 _INDEX_LINK_RE = re.compile(r"\((teardowns/[^)\s]+\.md)\)")

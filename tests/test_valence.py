@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import safe_http
 
-# Stub only missing optional third-party scraper modules (never catch SyntaxError/NameError!)
 for mod_name in ("google", "google.genai", "google.genai.types", "tavily", "readability"):
     if mod_name not in sys.modules:
         try:
@@ -61,7 +60,7 @@ class TestSafeHttp(unittest.TestCase):
             "ftp://example.com/a",
         ]:
             with self.assertRaises(safe_http.UnsafeUrlError, msg=bad):
-                safe_http.resolve_public_ip(bad)
+                safe_http.resolve_public_ips(bad)
 
     def test_pinned_adapter_real_socket_round_trip(self):
         server = http.server.HTTPServer(("127.0.0.1", 0), _EchoHostHandler)
@@ -70,10 +69,27 @@ class TestSafeHttp(unittest.TestCase):
         thread.start()
         try:
             session = requests.Session()
-            # Non-existent domain proves urllib3 connected directly to pinned 127.0.0.1 without DNS
             fake_host = "no-such-domain.invalid"
-            session.mount("http://", safe_http._PinnedIPAdapter(fake_host, "127.0.0.1"))
+            session.mount("http://", safe_http._PinnedIPAdapter(fake_host, ["127.0.0.1"]))
             resp = session.get(f"http://{fake_host}:{port}/check", timeout=5)
+            session.close()
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.text, f"pinned-ok:{fake_host}:{port}")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_pinned_adapter_multi_ip_failover(self):
+        server = http.server.HTTPServer(("127.0.0.1", 0), _EchoHostHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            session = requests.Session()
+            fake_host = "failover.invalid"
+            # First IP is unreachable loopback alias; second IP serves the real response
+            session.mount("http://", safe_http._PinnedIPAdapter(fake_host, ["127.0.0.2", "127.0.0.1"]))
+            resp = session.get(f"http://{fake_host}:{port}/ok", timeout=5)
             session.close()
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.text, f"pinned-ok:{fake_host}:{port}")
@@ -94,6 +110,10 @@ class TestRunTeardownReal(unittest.TestCase):
     def test_check_url_live_returns_false_on_ssrf_target(self):
         self.assertFalse(rt._check_url_live("http://169.254.169.254/latest/meta-data/"))
         self.assertFalse(rt._check_url_live("http://127.0.0.1:8080/"))
+
+    def test_dead_functions_removed(self):
+        for name in ("normalize_broken_fences", "has_broken_fence", "fetch_latest_rss_candidate"):
+            self.assertFalse(hasattr(rt, name), f"{name} should be removed")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "./_auth.js";
+
 /**
  * Cloudflare Pages Function: POST /api/curate
  * Accept, edit, dismiss and submit from the page. Uses the same GITHUB_PAT and ADMIN_PASSCODE as /api/submit.
@@ -9,14 +11,6 @@ const WORKFLOW_FILE = "curate.yml";
 const ALLOWED = new Set(["accept", "dismiss", "submit", "approve", "discard"]);
 const MAX_ACTIONS = 25;
 const MAX_BYTES = 60000; // GitHub caps workflow inputs at 65,535 characters
-
-function timingSafeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string") return false;
-  const maxLen = Math.max(a.length, b.length);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < maxLen; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return diff === 0;
-}
 
 const reply = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

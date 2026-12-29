@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run one or more MANUAL_URLS through run_teardown.py and commit progress cleanly."""
+"""Run teardown pipeline (scheduled RSS or MANUAL_URLS) and commit/push in one place."""
+import datetime
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ import time
 def commit_and_push(label: str) -> bool:
     st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=False)
     if not st.stdout.strip():
+        print(f"[INFO] No library changes to commit ({label}).", flush=True)
         return True
     subprocess.run(["git", "add", "-A", "teardowns/", "data/", "README.md"], check=True)
     commit_res = subprocess.run(
@@ -32,8 +34,11 @@ def commit_and_push(label: str) -> bool:
 def main() -> int:
     raw = os.environ.get("MANUAL_URLS", "").strip()
     if not raw:
-        return subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], check=False).returncode
-    # Split on whitespace/newlines only so URLs containing commas stay intact
+        rc = subprocess.run([sys.executable, "-u", "scripts/run_teardown.py"], check=False).returncode
+        if rc != 0:
+            return rc
+        today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        return 0 if commit_and_push(today) else 1
     urls = [u.strip() for u in re.split(r"\s+", raw) if u.strip()]
     failed = 0
     push_failed = 0
