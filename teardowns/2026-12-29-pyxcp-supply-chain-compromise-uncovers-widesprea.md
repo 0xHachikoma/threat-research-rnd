@@ -8,13 +8,6 @@ socket.dev · 2026-12-23 · [read original ↗](https://socket.dev/blog/pyxcp-co
 
 > **Mental Model:** Attackers compromised legitimate code repositories and publishing workflows to distribute malicious software updates and precompiled binaries, leveraging the ambient trust of established open-source tools to target developers and end-users.
 
-### Key Terms Glossary
-- **PyPI:** The official third-party software repository for Python, which allows developers to publish and download Python packages via tools like pip.
-- **GitHub Actions:** A continuous integration and continuous delivery (CI/CD) platform built into GitHub that automates software build, test, and deployment pipelines through configuration files.
-- **OIDC (OpenID Connect):** An identity layer on top of OAuth 2.0 that allows workflows to securely exchange tokens with cloud services (such as AWS or PyPI) without storing long-lived static API secrets.
-- **Supply Chain Compromise:** A cyberattack vector where an adversary infiltrates software dependencies, build tools, or distribution infrastructure to inject malicious code into legitimate applications.
-- **Credential Harvesting:** The unauthorized collection of authentication material: such as API keys, passwords, or tokens: to enable subsequent access to restricted systems or accounts.
-
 ### Introduction
 
 Compromised GitHub repositories were used to harvest CI/CD credentials, publish malicious PyPI packages, and distribute a custom Windows malware loader.
@@ -31,20 +24,12 @@ During the investigation, Socket discovered an identical Windows executable dist
 
 > **This is Part 1 of a two-part research series.** It examines the `pyxcp` compromise, the malicious activity observed across the maintainer's GitHub repositories, and its links to a broader malware distribution operation. Part 2 provides a detailed technical analysis of the UCX malware loader, its configuration format, build revisions, associated bundler, and identified malware artifacts. *[Part 2 — link to follow]*
 
-> **Analyst Notes (Under the Hood):**
->
-> Attackers compromised maintainer GitHub repositories to harvest CI/CD credentials, push malicious PyPI packages, and stage a Windows malware loader.
-
 ### Affected Packages
 
 - [`pkg:pypi/pyxcp@0.31.1`](https://socket.dev/pypi/package/pyxcp/overview/0.31.1/tar-gz) — published December 9, 2026, 00:39 UTC
 - [`pkg:pypi/pyxcp@0.31.2`](https://socket.dev/pypi/package/pyxcp/overview/0.31.2/tar-gz) — published December 9, 2026, 16:34 UTC
 
 Versions 0.31.0 is unaffected. Version 0.31.2 includes a test intended to verify the removal of the malicious launcher, despite the launcher remaining present in the distributed package. Both malicious releases have since been removed from PyPI.
-
-> **Analyst Notes (Under the Hood):**
->
-> PyPI versions 0.31.1 and 0.31.2 of `pyxcp` were compromised, introducing native launcher code while version 0.31.0 remained unaffected.
 
 ### Malicious Package Functionality and Platform-Specific Impact
 
@@ -63,10 +48,6 @@ The two components were distributed differently across platforms:
 
 The launcher also implements a kill switch through the `PYXCP_TIMING_STUB` environment variable. Setting its value to `0` disables the malicious execution chain.
 
-> **Analyst Notes (Under the Hood):**
->
-> The C++ extension wrapper spawns a detached thread on module import to execute a downloader binary over plain HTTP without integrity checks.
-
 ### Abuse of the PyPI Publishing Workflow
 
 The repository's publishing workflow was configured to publish packages to PyPI following pushes to either `master` or `develop`, using OIDC-based trusted publishing. The publishing job was not restricted to release tags or protected by an environment approval requirement.
@@ -77,10 +58,6 @@ The resulting malicious releases carried valid publishing attestations. These at
 
 In this case, the legitimate publishing mechanism itself was abused to distribute malicious packages.
 
-> **Analyst Notes (Under the Hood):**
->
-> OIDC-based trusted publishing workflows lacked branch or tag restrictions, allowing attackers who pushed to master or develop to automatically mint valid publishing attestations.
-
 ### Three Waves of Malicious Activity
 
 Socket identified three distinct waves of malicious activity across the maintainer's GitHub repositories between November 24 and December 8, 2026. These involved broad credential harvesting, malware distribution through GitHub release assets, and targeted collection of PyPI credentials.
@@ -88,10 +65,6 @@ Socket identified three distinct waves of malicious activity across the maintain
 Additional malicious modifications to repositories hosting websites were observed earlier in November and are discussed separately.
 
 ![Figure](https://cdn.sanity.io/images/cgdhsj6q/production/a3ade410fb912a715598ec40f8f1c60e90a77175-1920x2436.png?w=1600&q=95&fit=max&auto=format)
-
-> **Analyst Notes (Under the Hood):**
->
-> Attackers operated across three distinct waves from late November to early December 2026, executing repository-wide credential theft and release asset poisoning.
 
 ### Wave 1 — November 24, 2026: Broad Credential Harvesting
 
@@ -109,10 +82,6 @@ The malicious workflow runs were subsequently deleted. Other workflows triggered
 
 The credential-harvesting workflow is a modified variant of the workflow associated with the [Gheist campaign](https://www.wiz.io/blog/gheist-attempted-scaled-abuse-of-stolen-github-tokens-stumbles). The workflow filename, workflow name, job and step names, branch prefix, and commit message were randomized, while an additional Azure OIDC token request was introduced.
 
-> **Analyst Notes (Under the Hood):**
->
-> Workflows harvested GitHub Actions secrets, abused environment contexts, and encoded values into logs to bypass secret masking without external network calls.
-
 ### Wave 2 — November 29, 2026: Malware Distribution Through GitHub Release Assets
 
 Five days later, between 08:04:03 and 08:05:50 UTC, GitHub releases were published across 24 repositories belonging to the same maintainer, all within 107 seconds. All 24 repositories still serve the executable as of December 23, 2026; none has been cleaned in the three and a half weeks since it was planted.
@@ -123,17 +92,15 @@ Each release contained a single Windows executable named after the repository to
 
 Despite their different filenames, every executable distributed during this wave was identical.
 
-- SHA-256: `acebd909a7cdc6d7de86522ba34866af2c2d45c2b99d87bec9bee9205192b002`
-- File size: 61,598 bytes
-- File type: PE32+ executable (GUI), x86-64, stripped
+```text
+SHA-256: acebd909a7cdc6d7de86522ba34866af2c2d45c2b99d87bec9bee9205192b002
+File size: 61,598 bytes
+File type: PE32+ executable (GUI), x86-64, stripped
+```
 
 Regardless of the legitimate functionality of each project — whether a C library, a Python extension, a KNX stack, or a static website — the attached executable was the same.
 
 The distribution of this binary provided the starting point for the broader malware investigation described in the following sections.
-
-> **Analyst Notes (Under the Hood):**
->
-> The exact 61,598-byte PE32+ binary was injected across 24 repos in under 107 seconds via automated release scripts, weaponizing release assets while preserving native project names.
 
 ### Wave 3 — December 2 and December 8, 2026: Targeted PyPI Credential Harvesting
 
@@ -144,10 +111,6 @@ Unlike the broad credential-harvesting workflow observed on November 24, this wo
 On December 9 at 00:48 UTC, `pyxcp` version 0.31.1 was published with the malicious launcher. Following an apparent cleanup attempt, version 0.31.2 was published at 17:19 UTC with the malicious functionality still present.
 
 Although the targeted credential-harvesting activity preceded the publication of the malicious packages, the releases were published through the repository's OIDC-based publishing workflow. Socket has not established whether the collected PyPI credentials were valid or used in the subsequent package compromise.
-
-> **Analyst Notes (Under the Hood):**
->
-> The deps-audit.yml workflow pivoted from broad token exfiltration to targeted PyPI secret harvesting via log encoding, immediately preceding the v0.31.1 and v0.31.2 package drops.
 
 ### Assessing the Relationship Between the Three Waves
 
@@ -161,10 +124,6 @@ However, the same activity could reflect a separate threat actor with a differen
 
 While the chronology provides a possible indication of operational continuity, Socket has not established a technical link sufficient to attribute all three waves to a single threat actor.
 
-> **Analyst Notes (Under the Hood):**
->
-> Temporal progression from broad reconnaissance to targeted publishing credentials aligns with either progressive operator escalation or distinct secondary threat groups reusing compromised accounts.
-
 ### Widespread Malware Distribution Through GitHub Release Assets
 
 Further investigation into the executable distributed through the `pyxcp` maintainer's repositories revealed the same binary in numerous unrelated GitHub repositories.
@@ -177,10 +136,6 @@ These observations represent only a portion of the distribution activity. Limita
 
 The observed filenames and hosting repositories fall into three categories, reflecting different approaches to malware distribution.
 
-> **Analyst Notes (Under the Hood):**
->
-> Targeted queries across 52 candidate repositories returned 49 exact hash matches for the payload, though global metrics remain obscured by deleted artifacts and platform search limits.
-
 ### Compromised Maintainer Repositories
 
 These are legitimate projects with established development histories and existing users, including repositories belonging to the `pyxcp` maintainer.
@@ -189,10 +144,6 @@ The malicious executable is named after the project hosting it, allowing the rel
 
 This distribution method is particularly concerning because users may download malicious release assets while interacting with a project they already trust.
 
-> **Analyst Notes (Under the Hood):**
->
-> Injecting binaries into official release assets abuses built-in trust models, causing users to execute malicious payloads disguised as routine project updates.
-
 ### Forks of Well-Known Projects
 
 The same executable was also distributed through forks of widely recognized open source projects.
@@ -200,10 +151,6 @@ The same executable was also distributed through forks of widely recognized open
 These forks retain the original project's development history, while a newly introduced release carries the malicious executable. In one observed case, the upstream project's releases followed an entirely different naming convention, making the malicious release asset a distinct outlier among more than 150 legitimate releases.
 
 This approach leverages the reputation of recognizable open source projects without requiring direct compromise of their upstream repositories.
-
-> **Analyst Notes (Under the Hood):**
->
-> Attackers created malicious forks of prominent open-source projects, attaching anomalous release assets to exploit borrowed brand equity without breaching upstream maintainers.
 
 ### Purpose-Built Lure Repositories
 
@@ -217,18 +164,16 @@ Rather than documenting legitimate project functionality, the repositories' READ
 
 The distribution of an identical executable across all three repository categories establishes that the malware distribution activity observed in the `pyxcp` maintainer's GitHub account was part of a substantially broader operation.
 
-> **Analyst Notes (Under the Hood):**
->
-> Attackers deploy fake utility repos featuring auto-incrementing commit timestamps to fake active maintenance and social engineer users into running administrative-privilege payloads (general reasoning, verify).
-
 ### The UCX Loader and the Scale of the Campaign
 
 The executable's version metadata identifies its vendor as Silvergate Labs, which appears to be a fabricated company identity.
 
 Pivoting on this vendor metadata revealed another malicious binary:
 
-- SHA-256: `a8d400fce073cf570b3224f672fcbded5f9204547fe6e2b70fd2f14f5a820f04`
-- First seen: November 5, 2026, 23:21:03 UTC
+```text
+SHA-256: a8d400fce073cf570b3224f672fcbded5f9204547fe6e2b70fd2f14f5a820f04
+First seen: November 5, 2026, 23:21:03 UTC
+```
 
 Technical analysis revealed that both executables use the same custom malware loader, which Socket refers to as **UCX**, based on a string marker present within the binaries. The November 5 binary is an early build of the loader. Hunting for the loader's markers discovered more than 40 related samples, the earliest being a prototype first seen on November 4, 2026. That predates the first credential-harvesting wave observed in the `pyxcp` maintainer's repositories by nearly three weeks, establishing that the malware family was already in circulation before the December package compromise.
 
@@ -243,10 +188,6 @@ Consistent patterns in the fabricated vendor metadata suggest a common build pro
 The Linux and Windows payloads delivered through the malicious `pyxcp` releases are not part of the UCX malware family. The connection between the two distribution activities was established through their presence in the same compromised maintainer account, rather than through shared malware code.
 
 The technical analysis of the UCX loader, its configuration format, build revisions, associated bundler, and the broader set of malware artifacts is the subject of Part 2 of this research series.
-
-> **Analyst Notes (Under the Hood):**
->
-> The UCX loader predates the pyxcp compromise by weeks, utilizing a custom MimoSplice bundler and Silvergate Labs metadata to deliver multiple distinct final payloads across Linux and Windows targets.
 
 ### Malicious Script Injection Into GitHub-Hosted Websites
 
@@ -265,10 +206,6 @@ Relocating the malicious loader into these files makes the injection less appare
 Unlike malicious release assets, repositories containing the injected browser loader can be located using [GitHub code search](https://github.com/search?q=%3Cstyle%3Ehtml%2Cbody%7Bmargin%3A0%3Bheight%3A100%25%3Bbackground%3A%23101418%7D%3C%2Fstyle%3E&type=code) by searching for a distinctive code pattern associated with the injection. However, the search results are limited to repositories that remain publicly accessible and indexed by GitHub. They do not account for repositories that have been removed or those from which the malicious code has already been cleaned, meaning the results reflect only a portion of the overall activity.
 
 Socket was unable to retrieve the content served by the remote infrastructure and therefore could not determine the functionality of the payload delivered to browsers.
-
-> **Analyst Notes (Under the Hood):**
->
-> Attackers injected remote script loaders directly into website source files and build input bundles for repos configured as GitHub Pages sites, bypassing simple entry-page checks (general reasoning, verify).
 
 ### Relationship to Gheist, wfx-loot, and GhostAction
 
@@ -296,10 +233,6 @@ The initial compromise vector also remains unknown. All malicious activity descr
 
 The wider campaign that led to the compromise of pyxcp remains active, and the executable injected into GitHub release artifacts can still be downloaded from release pages across unrelated accounts.
 
-> **Analyst Notes (Under the Hood):**
->
-> The campaign bridges known credential-harvesting frameworks like Gheist, wfx-loot, and GhostAction with automated release poisoning, though initial access vectors remain unknown due to wiped audit trails.
-
 ### For pyxcp Users
 
 - Remove `pyxcp` versions 0.31.1 and 0.31.2 from environments, dependency manifests, and lockfiles. Migrate to an unaffected version.
@@ -308,10 +241,6 @@ The wider campaign that led to the compromise of pyxcp remains active, and the e
 - Review network telemetry for connections to `dl[.]deployreport[.]io` on port 8897 and requests to `/updates/linux64/latest`.
 - Watch for direct DNS queries to `1.1.1.1` and outbound connections on port 8897.
 - Assess the potential exposure of credentials accessible to affected processes and rotate potentially compromised credentials from a trusted environment.
-
-> **Analyst Notes (Under the Hood):**
->
-> Scan endpoints for `/tmp/pyxcp-tcg.bin`, `python3-config` process masquerading, and outbound HTTP telemetry to `dl[.]deployreport[.]io` on port 8897 referencing https://socket.dev/pypi/package/pyxcp/overview/0.31.1/tar-gz.
 
 ### For Potentially Affected Maintainers
 
@@ -322,27 +251,15 @@ The wider campaign that led to the compromise of pyxcp remains active, and the e
 - Review website build input files, including `src/main.js`, `src/main.ts`, `src/main.jsx`, and `app/layout.tsx`, for unauthorized script loaders. Verify deployed website artifacts and rebuild from trusted source revisions.
 - Review Azure federated identity configurations and AWS role trust relationships for unauthorized or overly permissive access.
 
-> **Analyst Notes (Under the Hood):**
->
-> Audit OIDC trust relationships, environment secrets, and website frontend bundles for injected loaders across frameworks like React and Next.js (general reasoning, verify).
-
 ### Malicious Packages
 
 - [`pkg:pypi/pyxcp@0.31.1`](https://socket.dev/pypi/package/pyxcp/overview/0.31.1/tar-gz)
 - [`pkg:pypi/pyxcp@0.31.2`](https://socket.dev/pypi/package/pyxcp/overview/0.31.2/tar-gz)
 
-> **Analyst Notes (Under the Hood):**
->
-> Referred to in [https://socket.dev/blog/pyxcp-compromise](https://socket.dev/blog/pyxcp-compromise) as part of the targeted PyPI package drops.
-
 ### SHA-256 Hashes
 
 - `acebd909a7cdc6d7de86522ba34866af2c2d45c2b99d87bec9bee9205192b002` — malicious executable distributed through GitHub release assets
 - `a8d400fce073cf570b3224f672fcbded5f9204547fe6e2b70fd2f14f5a820f04` — related UCX binary identified through vendor metadata
-
-> **Analyst Notes (Under the Hood):**
->
-> The SHA-256 hash `acebd909a7cdc6d7de86522ba34866af2c2d45c2b99d87bec9bee9205192b002` identifies the exact PE32+ binary distributed via GitHub release assets.
 
 ### Network Indicators
 
@@ -350,10 +267,6 @@ The wider campaign that led to the compromise of pyxcp remains active, and the e
 - `sfqt6[.]com/ki9ao4wpdn/api` — injected browser loader endpoint
 
 Blocks risky dependencies before they reach your environment
-
-> **Analyst Notes (Under the Hood):**
->
-> Exfiltrates data and downloads second-stage components via telemetry domains such as `dl[.]deployreport[.]io` (general reasoning, verify).
 
 ---
 

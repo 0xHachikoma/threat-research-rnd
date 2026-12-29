@@ -8,15 +8,7 @@ objective-see.org · [read original ↗](https://objective-see.org/blog/blog_0x8
 
 > **Mental Model:** A security researcher with a macOS and SaaS background reverse-engineers Claude's client-side JavaScript to determine what telemetry data was collected from Mac users.
 
-### Key Terms Glossary
-- **Claude Desktop:** A desktop application built on the Electron framework that allows users to interact with the Claude AI assistant (Electron).
-- **Electron:** A popular open-source framework used to build cross-platform desktop applications using web technologies like JavaScript, HTML, and CSS (Electron).
-- **Device-Fingerprinting:** The practice of collecting hardware, software, and configuration details from a user's device to create a unique profile for identification or fraud prevention.
-- **JavaScript:** A high-level programming language used extensively in web browsers and Electron applications to implement client-side logic and application behavior.
-- **WebAssembly:** A binary instruction format designed as a portable target for the compilation of high-level languages, allowing near-native performance in web and Electron environments (WebAssembly).
-- **Reverse Engineering:** The process of analyzing a compiled or obfuscated software artifact to understand its underlying architecture, data flows, and operational logic.
-
-### Introduction
+## Introduction
 
 ![Umber Finch 🐦](https://objective-see.org/images/blog/blog_0x8B/preview.png)
 
@@ -28,7 +20,7 @@ Patrick Wardle · December 28, 2026
 
 The **Objective-See Foundation** is supported by:
 
-### Background
+## Background
 
 Over the holidays, a rather explosive [post](https://x.com/WildVariable01/status/2137028909870858703) started making the rounds on X. It certainly caught our attention (thanks, Andy!).
 
@@ -48,7 +40,7 @@ Here’s how Anthropic’s Addy Osmani had initially responded on X.
 
 Here at the Objective-See Foundation, we’ve spent quite a bit of time poking around in AI agents and assistants.
 
-At the most recent [#OBTS](https://objectivebythesea.org/v9/), I detailed vulnerabilities in both Meta’s Muse and OpenAI’s ChatGPT that allowed a local, *unprivileged* attacker to hijack either agent.
+At the most recent #OBTS, I detailed vulnerabilities in both Meta’s Muse and OpenAI’s ChatGPT that allowed a local, *unprivileged* attacker to hijack either agent.
 
 For example, by exploiting a vulnerability in Muse on my *Mac*, I could even task Muse running on my *iPhone* with doing “fun” things, such as reporting its location and scanning for nearby Bluetooth devices. I didn’t have any HomeKit accessories set up, but Muse was happy to list the commands it supported. Yikes!
 
@@ -71,11 +63,7 @@ Well, as we’re rather fond of Macs here at Objective-See, we figured we’d ta
 - Our analysis of Claude Desktop `19.39161.1` is entirely static. Without a grant from Anthropic’s servers, I couldn’t decrypt the payload. Luckily for us, quite a bit of Umber Finch is sitting there in plain old JavaScript!
 - Our analysis was greatly aided by AI. I used Codex to help untangle the minified JavaScript, trace calls into the native code, and compare the two versions of Claude Desktop. It also helped edit this post.
 
-> **Analyst Notes (Under the Hood):**
->
-> Anthropic removed the Umber Finch anti-fraud component after testing, which collected hashed hardware identifiers and device state on macOS and Windows (general reasoning, verify).
-
-### Triaging Umber Finch
+## Triaging Umber Finch
 
 Does your copy of Claude Desktop even ship with Umber Finch? As Claude is an Electron app, a quick `grep` of its `app.asar` archive for the name of the encrypted payload is a good place to start.
 
@@ -144,11 +132,7 @@ We’ll spend most of our time in five files.
 | `claude-native-binding.node` | Native functions including `umberFinchAsk()`, `umberFinchNow()`, and the hardware-backed key routines |
 | `swift_addon.node` | Code to request an Apple DeviceCheck token |
 
-> **Analyst Notes (Under the Hood):**
->
-> Electron application archives (`app.asar`) can be inspected using standard extraction utilities to identify bundled anti-fraud modules like `umber-finch.bin` and native node bindings.
-
-### The Encrypted Payload
+## The Encrypted Payload
 
 ```bash
 % stat -f '%z bytes' umber-finch.bin
@@ -202,11 +186,7 @@ The remainder of `Lde()` expects a length-prefixed JSON header followed by a Web
 
 Without the key, that’s about as far as we can get with `umber-finch.bin`. But remember that *other* JavaScript file we extracted?
 
-> **Analyst Notes (Under the Hood):**
->
-> Umber Finch uses AES-256-GCM with a server-issued grant to decrypt length-prefixed WebAssembly payloads embedded within the archive.
-
-### Collecting Device Information
+## Collecting Device Information
 
 Within `index.chunk-nracrcbm.js` we find an object named `D` containing a rather extensive collection of functions. Though each is assigned a rather cryptic identifier (`d1`, `d2`, etc.), in most cases its purpose is readily apparent.
 
@@ -301,11 +281,7 @@ Here’s how the JavaScript divvies up those 37 fields. Passing a value to the w
 | `d176` | Counts key-down, mouse-down, mouse-move, and mouse-wheel events |
 | `d177` | Groups key-down and mouse-down events into three counters using the return value of `umberFinchNow()` |
 
-> **Analyst Notes (Under the Hood):**
->
-> JavaScript-based telemetry collectors aggregate system properties ranging from OS versions and hardware specs to ephemeral UI metrics like window focus and input event counts.
-
-### A Closer Look at the Native Code
+## A Closer Look at the Native Code
 
 Several of Umber Finch’s checks take us out of JavaScript and into a Mach-O binary named `claude-native-binding.node`. Take `d68`, for example.
 
@@ -354,11 +330,7 @@ Take `IORegistryEntrySearchCFProperty()`. One of the many things you can look up
 
 Anthropic now lists hardware serial numbers amongst the identifiers it collected and says it hashed them locally. Did Umber Finch ask for my Mac’s serial number? Well, here we run smack into that pesky encrypted blob again. Anthropic says the data varied by device, and we can’t tell which I/O Registry properties, if any, the encrypted code requested on macOS.
 
-> **Analyst Notes (Under the Hood):**
->
-> Native Mach-O bindings (`.node`) leverage low-level macOS APIs such as CoreGraphics session dictionaries, `sysctlbyname`, and I/O Registry functions to extract device telemetry beyond standard JavaScript capabilities.
-
-### Identifying the Device
+## Identifying the Device
 
 Of course, if you simply want to know whether you’ve seen the same Mac before, do you even need its serial number?
 
@@ -380,11 +352,7 @@ Both calls take us right back into `claude-native-binding.node`. Following the k
 
 Claude signs a digest that incorporates, amongst other things, a challenge supplied by Anthropic and a hash of the JSON string that goes into `sync.r`. It includes both the signature (`g`) and the public key (`p`) in its response.
 
-> **Analyst Notes (Under the Hood):**
->
-> Native bindings invoke `SecKeyCreateRandomKey()` with `kSecAttrTokenIDSecureEnclave` to bind device trust to Apple's hardware Secure Enclave [https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave].
-
-### Reporting Back to Anthropic
+## Reporting Back to Anthropic
 
 So, what actually leaves the Mac? Though we don’t have a captured report to poke through, we do have the code that builds it.
 
@@ -427,11 +395,7 @@ One other value caught my eye. Claude passes the worker the result of calling `a
 
 Spot the username? I can show you where Claude hands that path to the worker. Whether Anthropic ever saw it, I couldn’t tell you.
 
-> **Analyst Notes (Under the Hood):**
->
-> Device state telemetry and public keys are transmitted via POST requests to `/api/organizations/<organization>/device_check_token`, potentially leaking local user paths.
-
-### Conclusions
+## Conclusions
 
 So, would I classify Umber Finch as spyware in the traditional sense of the word? Based on what I could verify on macOS, I wouldn’t.
 
@@ -442,10 +406,6 @@ Still, we identified 37 fields in the JavaScript alone, without ever decrypting 
 [Anthropic says](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude) it’s deleting the data it collected, except where it’s legally required to retain it. What I’d still love to know is which of those fields, if any, they actually requested from *my* Mac.
 
 And as for how much these companies know about *me* …well, I probably ought to go back and read through my chats. 😅
-
-> **Analyst Notes (Under the Hood):**
->
-> While extensive telemetry fields were discovered, the component functions as an anti-fraud mechanism rather than traditional spyware [https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude].
 
 ---
 
@@ -465,9 +425,9 @@ The application shipped with an encrypted payload file containing multiple lengt
 
 **How they found it:**
 
-1. Check the app.asar archive using grep for the payload name. ([source](https://objective-see.org/blog/blog_0x8B.html): "% LC_ALL=C grep -aoF 'umber-finch.bin' "$OLD/Resources/app.asar"")
-2. Extract the encrypted payload from the archive. ([source](https://objective-see.org/blog/blog_0x8B.html): "% npx @electron/asar extract-file "$ASAR" resources/umber-finch.bin")
-3. Inspect the first bytes of the payload and identify length-prefixed records. ([source](https://objective-see.org/blog/blog_0x8B.html): "% xxd -l 32 umber-finch.bin")
+1. Check the app.asar archive using grep for the payload name. ([source](https://objective-see.org/blog/blog_0x8B.html): `% LC_ALL=C grep -aoF 'umber-finch.bin' "$OLD/Resources/app.asar"`)
+2. Extract the encrypted payload from the archive. ([source](https://objective-see.org/blog/blog_0x8B.html): `% npx @electron/asar extract-file "$ASAR" resources/umber-finch.bin`)
+3. Inspect the first bytes of the payload and identify length-prefixed records. ([source](https://objective-see.org/blog/blog_0x8B.html): `% xxd -l 32 umber-finch.bin`)
 
 ### Extensive Device Enumeration
 
@@ -484,7 +444,7 @@ The application collected numerous hardware, system, and environment parameters 
 **How they found it:**
 
 1. Search the JavaScript files to find the object containing various device check functions. ([source](https://objective-see.org/blog/blog_0x8B.html): "Within index.chunk-nracrcbm.js we find an object named D containing a rather extensive collection of functions.")
-2. Examine the native library imports using nm to trace function calls. ([source](https://objective-see.org/blog/blog_0x8B.html): "% nm -arch arm64 -u "$NATIVE" | grep CGSessionCopyCurrentDictionary")
+2. Examine the native library imports using nm to trace function calls. ([source](https://objective-see.org/blog/blog_0x8B.html): `% nm -arch arm64 -u "$NATIVE" | grep CGSessionCopyCurrentDictionary`)
 
 ### Native API Integration
 
@@ -514,12 +474,18 @@ The application executed native bindings to query system parameters, search regi
 To check an Electron application for embedded device fingerprinting components or hidden payloads, analysts can execute the following triage steps and static checks [0]:
 
 - Inspect the application bundle plist version info to identify specific application builds [0]:
-  `plutil -extract CFBundleShortVersionString raw "/Applications/Claude.app/Contents/Info.plist"`
+  ```bash
+  plutil -extract CFBundleShortVersionString raw "/Applications/Claude.app/Contents/Info.plist"
+  ```
 - Search the packed `app.asar` archive for target artifact names or strings using grep [0]:
-  `LC_ALL=C grep -aoF 'umber-finch.bin' "/Applications/Claude.app/Contents/Resources/app.asar"`
+  ```bash
+  LC_ALL=C grep -aoF 'umber-finch.bin' "/Applications/Claude.app/Contents/Resources/app.asar"
+  ```
 - Extract specific embedded binaries and JavaScript components from the Electron archive using the asar utility [0]:
-  `npx @electron/asar extract-file "$ASAR" resources/umber-finch.bin`
-  `npx @electron/asar extract-file "$ASAR" .vite/build/index.chunk-nracrcbm.js`
+  ```bash
+  npx @electron/asar extract-file "$ASAR" resources/umber-finch.bin
+  npx @electron/asar extract-file "$ASAR" .vite/build/index.chunk-nracrcbm.js
+  ```
 
 ### [Verified] Cross-Domain Transfer
 - AI Agents and Assistants: Desktop applications built on frameworks like Electron routinely bundle native helper bindings, WebAssembly modules, and remote update mechanisms that can execute unprivileged client-side telemetry or device fingerprinting routines [0].
